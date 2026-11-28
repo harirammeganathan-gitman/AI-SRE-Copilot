@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Literal
 
 RcaValidationFailureCategory = Literal[
@@ -26,3 +27,4 @@ class RcaValidationAttempt:
     generated_rca: str | None
     failed_rules: tuple[RcaValidationFailure, ...]
     rejection_reason: str
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))

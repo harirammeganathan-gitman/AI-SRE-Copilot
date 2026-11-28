@@ -2,6 +2,11 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from backend.app.application.dto.rca import (
+    RcaGeneratedEvidence,
+    RootCauseCandidate,
+)
+
 _UNCERTAIN_ROOT_CAUSE = re.compile(
     r"\b(?:unable to determine|cannot determine|unknown|undetermined|not established)\b",
     re.IGNORECASE,
@@ -34,9 +39,28 @@ class RcaActions:
 
 
 class RcaActionGenerator:
-    def generate(self, root_cause: str, evidence_context: str) -> RcaActions:
+    def generate(
+        self,
+        root_cause: str,
+        evidence_context: str,
+        *,
+        root_cause_candidates: Sequence[RootCauseCandidate] = (),
+        evidence: Sequence[RcaGeneratedEvidence] = (),
+    ) -> RcaActions:
         if not root_cause.strip() or _UNCERTAIN_ROOT_CAUSE.search(root_cause):
             return RcaActions((), ())
+
+        for candidate in root_cause_candidates:
+            if any(
+                claim.category == "root_cause"
+                and candidate.source_id in claim.source_ids
+                and _normalize(candidate.supporting_quote) in _normalize(claim.claim)
+                for claim in evidence
+            ):
+                return RcaActions(
+                    recommendations=candidate.recommendation_templates,
+                    preventive_actions=candidate.preventive_action_templates,
+                )
 
         cause = root_cause + "\n" + evidence_context
         if _CONNECTION_POOL.search(root_cause):
@@ -117,6 +141,10 @@ class RcaActionGenerator:
                 "Review capacity, recovery, and rollback controls for the affected component.",
             ),
         )
+
+
+def _normalize(value: str) -> str:
+    return " ".join(value.split()).casefold()
 
 
 def are_action_items_specific(items: Sequence[str]) -> bool:

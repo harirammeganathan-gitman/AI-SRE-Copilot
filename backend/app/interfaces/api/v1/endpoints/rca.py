@@ -13,6 +13,8 @@ from backend.app.interfaces.api.v1.schemas.rca import (
     RcaEvidenceClaimResponse,
     RcaGenerationRequest,
     RcaReportResponse,
+    RcaValidationAttemptResponse,
+    RcaValidationFailureResponse,
 )
 
 router = APIRouter(prefix="/incidents", tags=["rca"])
@@ -53,6 +55,23 @@ def _to_response(report: RcaReport) -> RcaReportResponse:
         sources=[_to_source(source) for source in report.evidence],
         consistency_score=report.consistency_score,
         degraded=report.degraded,
+        validation_audit=[
+            RcaValidationAttemptResponse(
+                attempt=item.attempt,
+                generated_rca=item.generated_rca,
+                failed_rules=[
+                    RcaValidationFailureResponse(
+                        category=failure.category,
+                        rule=failure.rule,
+                        reason=failure.reason,
+                    )
+                    for failure in item.failed_rules
+                ],
+                rejection_reason=item.rejection_reason,
+                created_at=item.created_at,
+            )
+            for item in report.validation_audit
+        ],
     )
 
 

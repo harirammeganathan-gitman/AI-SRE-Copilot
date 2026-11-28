@@ -6,6 +6,30 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.app.domain.value_objects.rca_evidence import RcaEvidenceCategory
 
+APPROVED_ROOT_CAUSE_UNCERTAINTY = (
+    "Unable to determine root cause from the retrieved evidence."
+)
+RootCauseCategory = Literal[
+    "Database Failure",
+    "Storage Failure",
+    "Memory Failure",
+    "Network Failure",
+    "Deployment Failure",
+    "Kubernetes Failure",
+    "Security Failure",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class RootCauseCandidate:
+    category: RootCauseCategory
+    root_cause: str
+    supporting_quote: str
+    source_id: str
+    severity_suggestion: str
+    recommendation_templates: tuple[str, ...]
+    preventive_action_templates: tuple[str, ...]
+
 
 class RcaGeneratedEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -35,7 +59,14 @@ class RcaGeneratedContent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     severity: Literal["P1", "P2", "P3", "P4", "unknown"]
-    root_cause: str = Field(min_length=1, max_length=4000)
+    root_cause: str = Field(
+        min_length=1,
+        max_length=4000,
+        description=(
+            "Evidence-supported root cause, or exactly "
+            f'"{APPROVED_ROOT_CAUSE_UNCERTAINTY}" when no root cause is supported.'
+        ),
+    )
     evidence: list[RcaGeneratedEvidence] = Field(max_length=20)
     impact: str = Field(min_length=1, max_length=4000)
     recommendations: list[str] = Field(max_length=20)

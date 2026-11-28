@@ -176,6 +176,7 @@ async def test_rca_endpoint_calls_ollama_and_maps_generated_citations() -> None:
         "sources",
         "consistency_score",
         "degraded",
+        "validation_audit",
     }
     assert body["incident_id"] == str(incident_id)
     assert body["severity"] == "P2"

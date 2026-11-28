@@ -26,6 +26,20 @@ class RcaEvidenceClaimResponse(ApiSchema):
     source_ids: list[str] = Field(min_length=1)
 
 
+class RcaValidationFailureResponse(ApiSchema):
+    category: str
+    rule: str
+    reason: str
+
+
+class RcaValidationAttemptResponse(ApiSchema):
+    attempt: int = Field(ge=1)
+    generated_rca: str | None = None
+    failed_rules: list[RcaValidationFailureResponse]
+    rejection_reason: str
+    created_at: datetime
+
+
 class RcaReportResponse(ApiSchema):
     incident_id: UUID
     severity: Literal["P1", "P2", "P3", "P4", "unknown"]
@@ -39,6 +53,7 @@ class RcaReportResponse(ApiSchema):
     sources: list[RagSource]
     consistency_score: int = Field(default=0, ge=0, le=100)
     degraded: bool = False
+    validation_audit: list[RcaValidationAttemptResponse] = Field(default_factory=list)
 
 
 class RcaReportRecordResponse(RcaReportResponse):

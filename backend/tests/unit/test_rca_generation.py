@@ -7,8 +7,14 @@ import pytest
 from pydantic import ValidationError
 
 from backend.app.application.dto.rag import RagSearchResult, RetrievalQuery
-from backend.app.application.dto.rca import GenerateRcaCommand, RcaGeneratedEvidence
+from backend.app.application.dto.rca import (
+    APPROVED_ROOT_CAUSE_UNCERTAINTY,
+    GenerateRcaCommand,
+    RcaGeneratedContent,
+    RcaGeneratedEvidence,
+)
 from backend.app.application.exceptions import InvalidQueryError
+from backend.app.application.prompts.rca import SYSTEM_PROMPT
 from backend.app.application.services.rca_generation import DefaultRcaGenerationService
 from backend.app.domain.entities.rca_report import RcaReport
 from backend.app.domain.value_objects.evidence import EvidenceReference
@@ -166,6 +172,19 @@ def _output(source_id: str) -> str:
     )
 
 
+def test_rca_prompt_and_schema_use_the_approved_uncertainty_value() -> None:
+    assert f'root_cause to exactly "{APPROVED_ROOT_CAUSE_UNCERTAINTY}"' in SYSTEM_PROMPT
+    assert (
+        'Do not use "unknown", "undetermined", "unclear", or "possible"'
+        in SYSTEM_PROMPT
+    )
+    schema = RcaGeneratedContent.model_json_schema()
+    assert (
+        APPROVED_ROOT_CAUSE_UNCERTAINTY
+        in schema["properties"]["root_cause"]["description"]
+    )
+
+
 def _service(
     rag: FakeRagService,
     chat: FakeChatGenerator,
@@ -234,6 +253,29 @@ async def test_rca_generation_maps_only_valid_retrieved_citations() -> None:
     assert report.evidence_claims[0].category == "root_cause"
     assert [source.chunk_id for source in report.evidence] == [first_source.chunk_id]
     assert repository.saved == [report]
+
+
+@pytest.mark.anyio
+async def test_rca_generation_supplies_classified_candidates_to_prompt() -> None:
+    source = _source("payments.log")
+    chat = FakeChatGenerator([_output(source.chunk_id)])
+
+    report = await _service(FakeRagService([source]), chat).generate(
+        GenerateRcaCommand(incident_id=uuid4(), question="Why did production fail?")
+    )
+
+    request = json.loads(chat.prompts[0])
+    assert len(request["root_cause_candidates"]) == 1
+    candidate = request["root_cause_candidates"][0]
+    assert candidate["category"] == "Database Failure"
+    assert candidate["root_cause"] == "Database Connection Pool Exhaustion"
+    assert candidate["supporting_quote"] == "Connection pool exhausted"
+    assert candidate["source_id"] == source.chunk_id
+    assert candidate["severity_suggestion"]
+    assert candidate["recommendation_templates"]
+    assert candidate["preventive_action_templates"]
+    assert report.recommendations == tuple(candidate["recommendation_templates"])
+    assert report.preventive_actions == tuple(candidate["preventive_action_templates"])
 
 
 def test_generated_evidence_deduplicates_source_ids() -> None:
@@ -333,8 +375,37 @@ async def test_rca_without_retrieved_evidence_returns_conservative_report() -> N
     assert report.confidence == 0.0
     assert report.evidence == ()
     assert report.evidence_claims == ()
-    assert "Insufficient retrieved evidence" in (report.root_cause or "")
+    assert report.root_cause == APPROVED_ROOT_CAUSE_UNCERTAINTY
     assert report.limitations
+
+
+@pytest.mark.anyio
+async def test_rca_degraded_fallback_uses_approved_uncertainty_without_causal_evidence() -> None:
+    source = replace(
+        _source("degraded_rca_test.log"),
+        excerpt=(
+            "INFO Application Started\n"
+            "INFO Health check passed\n"
+            "WARN Response latency increased slightly\n"
+            "INFO Background job completed\n"
+            "WARN CPU usage fluctuating\n"
+            "INFO Metrics collected successfully"
+        ),
+    )
+    chat = FakeChatGenerator([_output("unknown-source-id")] * 3)
+
+    report = await _service(
+        FakeRagService([source]),
+        chat,
+        max_attempts=3,
+    ).generate(
+        GenerateRcaCommand(incident_id=uuid4(), question="Why did production fail?")
+    )
+
+    assert report.degraded is True
+    assert report.root_cause == APPROVED_ROOT_CAUSE_UNCERTAINTY
+    assert report.confidence is not None and report.confidence <= 0.30
+    assert not any(claim.category == "root_cause" for claim in report.evidence_claims)
 
 
 @pytest.mark.anyio
@@ -394,6 +465,8 @@ async def test_rca_generation_degrades_after_invalid_citations_are_retried() -> 
     assert len(chat.prompts) == 3
     assert report.severity == "P2"
     assert report.root_cause == "ERROR Connection pool exhausted"
+    assert report.root_cause != APPROVED_ROOT_CAUSE_UNCERTAINTY
+    assert report.confidence == 0.72
     assert all(
         source_id == source.chunk_id
         for claim in report.evidence_claims
@@ -402,6 +475,15 @@ async def test_rca_generation_degrades_after_invalid_citations_are_retried() -> 
     assert report.recommendations
     assert report.preventive_actions
     assert report.consistency_score >= 90
+    assert len(report.validation_audit) == 3
+    assert all(attempt.generated_rca is not None for attempt in report.validation_audit)
+    assert all(
+        attempt.failed_rules
+        and attempt.failed_rules[0].category == "citation_validation"
+        and attempt.failed_rules[0].rule == "citations.source_id_retrieved"
+        for attempt in report.validation_audit
+    )
+    assert all(attempt.created_at.utcoffset() is not None for attempt in report.validation_audit)
 
 
 @pytest.mark.anyio

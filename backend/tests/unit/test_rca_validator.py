@@ -3,7 +3,11 @@ from uuid import uuid4
 import pytest
 
 from backend.app.application.dto.rag import RagSearchResult
-from backend.app.application.dto.rca import RcaGeneratedContent, RcaGeneratedEvidence
+from backend.app.application.dto.rca import (
+    APPROVED_ROOT_CAUSE_UNCERTAINTY,
+    RcaGeneratedContent,
+    RcaGeneratedEvidence,
+)
 from backend.app.application.services.rca_validator import RcaValidationError, RcaValidator
 from backend.app.domain.value_objects.evidence import EvidenceReference
 
@@ -81,23 +85,32 @@ def test_accepts_cited_causal_chain_with_supported_summaries() -> None:
     RcaValidator().validate(_content(), _retrieval())
 
 
-def test_accepts_insufficient_evidence_report_without_claims() -> None:
+def test_approved_uncertainty_phrase_does_not_require_root_cause_evidence() -> None:
     content = _content()
-    content.root_cause = "Unable to determine root cause from the retrieved evidence."
+    content.root_cause = APPROVED_ROOT_CAUSE_UNCERTAINTY
     content.evidence = []
     content.impact = "Impact could not be established from the available evidence."
-    content.severity = "P2"
+    content.severity = "unknown"
     content.confidence_score = 0.2
     content.limitations = ["The retrieved logs do not establish the failure mechanism."]
+    retrieval = RagSearchResult(
+        query="Why did production fail?",
+        context="",
+        sources=(),
+    )
 
-    RcaValidator().validate(content, _retrieval())
+    RcaValidator().validate(content, retrieval)
+    assert not any(item.category == "root_cause" for item in content.evidence)
 
 
 def test_rejects_evidence_claim_not_quoted_from_cited_source() -> None:
     content = _content()
     content.evidence[1].claim = "The database failed because of a network outage."
 
-    with pytest.raises(RcaValidationError, match="quote text"):
+    with pytest.raises(
+        RcaValidationError,
+        match="The database failed because of a network outage",
+    ):
         RcaValidator().validate(content, _retrieval())
 
 

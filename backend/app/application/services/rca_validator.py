@@ -290,7 +290,8 @@ class RcaValidator:
                 for source in cited_sources
             ):
                 raise RcaValidationError(
-                    "each evidence claim must quote text from at least one cited source",
+                    f"evidence claim {evidence.claim!r} must quote text from at least one "
+                    f"cited source (source IDs: {', '.join(evidence.source_ids)})",
                     category="citation_validation",
                     rule="citations.claim_quotes_source",
                 )

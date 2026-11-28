@@ -29,7 +29,7 @@ from Command Prompt. It starts the existing PostgreSQL container if needed,
 starts Ollama and ChromaDB only when their health endpoints are unavailable,
 then starts FastAPI on port 8000 and Streamlit on port 8502. Each launched
 service gets its own window for logs. The script does not apply database
-migrations; apply migrations 001–004 once before the first API startup.
+migrations; apply migrations 001–006 once before the first API startup.
 
 Run `restart-ai-sre-copilot.bat` to restart only this project's FastAPI,
 ChromaDB, and Streamlit processes. It leaves the PostgreSQL container and
@@ -57,6 +57,8 @@ starting the API:
 2. `database/postgres/migrations/002_rca_reports.sql`
 3. `database/postgres/migrations/003_incidents.sql`
 4. `database/postgres/migrations/004_rca_quality.sql`
+5. `database/postgres/migrations/005_rca_validation_audit.sql`
+6. `database/postgres/migrations/006_rca_validation_audit_table.sql`
 
 The incident migration creates the incident registry and foreign keys from
 documents and RCA reports. Chunks are associated through their parent document;
@@ -106,12 +108,34 @@ at or below 0.30 and identify the missing evidence in `limitations`. Above 0.70,
 the prompt requires an affirmative root-cause statement while still allowing
 limitations about other unsupported details.
 
+When no root cause is supported, the `root_cause` field must use exactly
+`"Unable to determine root cause from the retrieved evidence."`. Do not
+substitute `unknown`, `undetermined`, `unclear`, or `possible`. Such reports
+must use confidence at or below 0.30 and must not include a
+`root_cause`-categorized evidence claim. Supported symptoms may still be cited
+verbatim; citation validation remains strict. The deterministic no-evidence
+and degraded fallbacks use this same root-cause value.
+
 The RCA validator runs before report persistence. Evidence claims must quote a
 cited retrieved source; the cited chunk must exist in the retrieval result.
 Claims are categorized as root cause, symptom, impact, consequence, or severity.
 Contradictory confidence/limitation statements, unsupported summaries, and
 misclassified database timeouts, service unavailability, or request failures
 are rejected and retried.
+
+Before RCA generation, a rule-based pattern library scans retrieved excerpts
+for operational root-cause candidates across database, storage, memory, network,
+deployment, Kubernetes, and security failures. Candidate category, proposed
+cause, exact matching quote, source ID, severity suggestion, and
+recommendation/preventive-action templates are supplied to the model as
+hypotheses. Templates are used only when the corresponding exact quote is
+included in a cited root-cause evidence claim. Severity suggestions never
+override deterministic severity classification. Candidates do not establish a
+cause: the model must still cite exact retrieved evidence, and all existing
+validation rules remain in force.
+Recognized examples include disk capacity exhaustion (`No space left on
+device`), container image unavailability, `ImagePullBackOff`, DNS resolution
+failure, `OutOfMemoryError`, and `CrashLoopBackOff`.
 
 Severity is assigned by a deterministic classifier, not accepted from the LLM:
 production-wide outages and multiple unavailable services map to P1; service
@@ -140,9 +164,11 @@ Example:
 | Impact | — | Service unavailable |
 | Consequence | Request processing failed, reported as the root cause | Request processing failed |
 
-If the evidence only shows a database timeout and does not establish pool
-exhaustion, the RCA must instead say the cause is undetermined, use confidence
-at or below 0.30, and state what evidence is missing.
+If the evidence only shows symptoms and does not establish a causal mechanism,
+the RCA must use the approved uncertainty phrase above, set confidence at or
+below 0.30, and state what evidence is missing. For example, `"Connection pool
+exhausted"` is an actual root cause only when that claim is supported by cited
+evidence.
 
 `AI_SRE_RCA_TIMEOUT_SECONDS`, `AI_SRE_RCA_MAX_ATTEMPTS`, and
 `AI_SRE_RCA_RETRY_BACKOFF_SECONDS` configure model timeout and bounded retries.
@@ -187,7 +213,7 @@ mypy backend
 ## Live end-to-end validation
 
 Start dependencies in this order: PostgreSQL, ChromaDB, and Ollama; apply
-migrations 001–004; then start FastAPI and Streamlit. Ollama must have both
+migrations 001–006; then start FastAPI and Streamlit. Ollama must have both
 `nomic-embed-text` and `llama3.1` available. For the current local setup, use
 the health URLs below:
 
@@ -278,7 +304,7 @@ text.
 
 Troubleshooting:
 
-- If readiness reports PostgreSQL unhealthy, confirm migrations 001–004 were
+- If readiness reports PostgreSQL unhealthy, confirm migrations 001–006 were
   applied and the API's database URL targets the expected database.
 - If upload returns 404, select an incident from the API/UI list; API calls use
   the UUID, not the display key.

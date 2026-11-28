@@ -12,12 +12,16 @@ from backend.app.domain.entities.rca_report import RcaReport
 from backend.app.domain.value_objects.evidence import EvidenceReference
 from backend.app.domain.value_objects.page import Page
 from backend.app.domain.value_objects.rca_evidence import RcaEvidenceClaim
+from backend.app.domain.value_objects.rca_validation_audit import (
+    RcaValidationAttempt,
+    RcaValidationFailure,
+)
 from backend.app.domain.value_objects.statuses import RcaReportStatus
 
 _REPORT_COLUMNS = """
     report_id, incident_id, status, version, generated_at, root_cause, evidence,
     impact, resolution, preventive_actions, confidence, limitations, severity,
-    recommendations, evidence_claims, consistency_score, degraded
+    recommendations, evidence_claims, consistency_score, degraded, validation_audit
 """
 
 
@@ -47,11 +51,11 @@ class PostgresRcaReportRepository:
                         report_id, incident_id, status, version, generated_at, root_cause,
                         evidence, impact, resolution, preventive_actions, confidence,
                         limitations, severity, recommendations, evidence_claims,
-                        consistency_score, degraded
+                        consistency_score, degraded, validation_audit
                     )
                     VALUES (
                         $1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10::jsonb,
-                        $11, $12::jsonb, $13, $14::jsonb, $15::jsonb, $16, $17
+                        $11, $12::jsonb, $13, $14::jsonb, $15::jsonb, $16, $17, $18::jsonb
                     )
                     """,
                     saved_report.report_id,
@@ -80,7 +84,53 @@ class PostgresRcaReportRepository:
                     ),
                     saved_report.consistency_score,
                     saved_report.degraded,
+                    json.dumps(
+                        [
+                            {
+                                "attempt": item.attempt,
+                                "generated_rca": item.generated_rca,
+                                "failed_rules": [
+                                    {
+                                        "category": failure.category,
+                                        "rule": failure.rule,
+                                        "reason": failure.reason,
+                                    }
+                                    for failure in item.failed_rules
+                                ],
+                                "rejection_reason": item.rejection_reason,
+                                "created_at": item.created_at.isoformat(),
+                            }
+                            for item in saved_report.validation_audit
+                        ]
+                    ),
                 )
+                audit_records = [
+                    (
+                        saved_report.report_id,
+                        attempt.attempt,
+                        attempt.generated_rca,
+                        failure.category,
+                        failure.rule,
+                        attempt.rejection_reason,
+                        attempt.created_at,
+                    )
+                    for attempt in saved_report.validation_audit
+                    for failure in attempt.failed_rules
+                ]
+                if audit_records:
+                    await connection.executemany(
+                        """
+                        INSERT INTO rca_validation_audit (
+                            report_id, attempt_number, original_model_output,
+                            validation_category, failed_rule, rejection_reason, created_at
+                        )
+                        VALUES ($1, $2, $3, $4, $5, $6, $7)
+                        ON CONFLICT (
+                            report_id, attempt_number, validation_category, failed_rule
+                        ) DO NOTHING
+                        """,
+                        audit_records,
+                    )
         return saved_report
 
     async def get_by_id(self, report_id: UUID) -> RcaReport | None:
@@ -163,12 +213,18 @@ class PostgresRcaReportRepository:
     def _to_report(row: Mapping[str, Any]) -> RcaReport:
         evidence = PostgresRcaReportRepository._load_json(row["evidence"])
         claims = PostgresRcaReportRepository._load_json(row["evidence_claims"])
+        audit = PostgresRcaReportRepository._load_json(
+            row["validation_audit"]
+            if "validation_audit" in row
+            else []
+        )
+        generated_at = row["generated_at"]
         return RcaReport(
             report_id=row["report_id"],
             incident_id=row["incident_id"],
             status=RcaReportStatus(row["status"]),
             version=row["version"],
-            generated_at=row["generated_at"],
+            generated_at=generated_at,
             root_cause=row["root_cause"],
             evidence=tuple(
                 EvidenceReference(
@@ -208,6 +264,27 @@ class PostgresRcaReportRepository:
             ),
             consistency_score=row["consistency_score"],
             degraded=row["degraded"],
+            validation_audit=tuple(
+                RcaValidationAttempt(
+                    attempt=int(item["attempt"]),
+                    generated_rca=item.get("generated_rca"),
+                    failed_rules=tuple(
+                        RcaValidationFailure(
+                            category=failure["category"],
+                            rule=failure["rule"],
+                            reason=failure["reason"],
+                        )
+                        for failure in item.get("failed_rules", [])
+                    ),
+                    rejection_reason=str(item["rejection_reason"]),
+                    created_at=(
+                        datetime.fromisoformat(item["created_at"])
+                        if item.get("created_at")
+                        else generated_at
+                    ),
+                )
+                for item in audit
+            ),
         )
 
     @staticmethod
