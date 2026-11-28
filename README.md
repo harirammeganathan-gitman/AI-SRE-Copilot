@@ -1,208 +1,498 @@
 # AI SRE Copilot
 
-AI SRE Copilot is an incident investigation and root-cause analysis platform.
-The platform includes document ingestion/indexing, RAG retrieval, cited RCA
-generation, and a Streamlit investigation UI. PostgreSQL stores the source
-documents, chunks, and RCA reports; ChromaDB performs similarity search over
-Ollama `nomic-embed-text` embeddings. RCA generation uses Ollama `llama3.1`.
+### Intelligent Incident Response & Root Cause Analysis Platform
 
-## Development setup
+**Enterprise-grade AI-powered Incident Response and Root Cause Analysis Platform using FastAPI, Streamlit, PostgreSQL, ChromaDB, Ollama, Llama 3.1, and Retrieval-Augmented Generation (RAG).**
 
-Requirements: Python 3.11 or newer.
+AI SRE Copilot is a portfolio-grade platform for turning operational logs into searchable, source-grounded incident investigations. It combines conventional backend engineering and persistence with local LLM inference, vector retrieval, explicit validation, and an operator-facing dashboard.
+
+> **Important:** This is an actively evolving MVP, not a certified production incident-management service. RCA results are advisory, can be rejected by validation, and require human review before operational action. Production deployment requires security, availability, and operational hardening appropriate to the target environment.
+
+---
+
+## 1. Project Overview
+
+Production incidents rarely arrive with a single, complete explanation. Useful signals are scattered across application logs, deployment events, infrastructure metrics, runbooks, and service ownership boundaries. Engineers must correlate that evidence under time pressure while avoiding assumptions that can lead to ineffective or risky remediation.
+
+AI SRE Copilot streamlines the investigation loop:
+
+1. Associate an incident with relevant operational logs.
+2. Index the source material for semantic retrieval.
+3. Ask an incident-specific question in natural language.
+4. Generate a structured RCA grounded in retrieved sources.
+5. Validate evidence, citations, consistency, and report quality.
+6. Persist the report and its validation audit for review.
+
+The goal is not to replace an experienced responder. It is to reduce repetitive evidence gathering, make cited context easier to inspect, and provide a consistent starting point for investigation.
+
+**Designed for**
+
+- SRE engineers
+- DevOps engineers
+- Platform and cloud engineers
+- Operations and incident-management teams
+
+---
+
+## 2. Architecture Overview
+
+### Component diagram
+
+```mermaid
+flowchart LR
+    U[User / Responder] --> UI[Streamlit UI]
+    UI --> API[FastAPI REST API]
+    API --> APP[Application Services]
+    APP --> RAG[RAG Retrieval and Reranking]
+    RAG --> CH[(ChromaDB Vector Index)]
+    RAG --> PG[(PostgreSQL Source of Truth)]
+    APP --> CLASS[Root-Cause Pattern Classifier]
+    APP --> LLM[Ollama Chat Model<br/>Llama 3.1]
+    APP --> VALID[Schema, Evidence, Citation<br/>and Consistency Validation]
+    VALID -->|accepted report and audit| PG
+    API --> INGEST[Log Ingestion and Chunking]
+    INGEST --> PG
+    INGEST --> EMBED[Ollama Embeddings<br/>nomic-embed-text]
+    EMBED --> CH
+```
+
+PostgreSQL and ChromaDB have distinct roles rather than forming a sequential pipeline: PostgreSQL is authoritative for incidents, documents, chunks, and reports; ChromaDB is the vector index used to find relevant chunks.
+
+### Data flow diagram
+
+```mermaid
+flowchart TD
+    LOG[Log file] --> UPLOAD[Upload to FastAPI]
+    UPLOAD --> CHECK[Validate type, size, encoding]
+    CHECK --> CHUNK[Normalize and chunk content]
+    CHUNK --> STORE[Persist document and chunks<br/>in PostgreSQL]
+    CHUNK --> VECTOR[Generate embeddings<br/>with Ollama]
+    VECTOR --> INDEX[Index vectors and metadata<br/>in ChromaDB]
+    QUESTION[Incident question] --> RETRIEVE[Retrieve candidates]
+    INDEX --> RETRIEVE
+    RETRIEVE --> VERIFY[Verify source ownership<br/>and rerank evidence]
+    STORE --> VERIFY
+    VERIFY --> PROMPT[Build source-grounded prompt]
+    PROMPT --> MODEL[Generate structured RCA]
+    MODEL --> VALIDATE[Validate report]
+    VALIDATE --> SAVE[Persist report and audit]
+    SAVE --> DISPLAY[Display citations and findings]
+```
+
+### RCA workflow diagram
+
+```mermaid
+flowchart TD
+    START[Incident question] --> SEARCH[Retrieve incident-scoped evidence]
+    SEARCH --> HAS{Evidence found?}
+    HAS -->|No| NOEVIDENCE[Return explicit low-confidence result]
+    HAS -->|Yes| MATCH[Classify known operational patterns]
+    MATCH --> BUILD[Build prompt with source catalog<br/>and candidate hypotheses]
+    BUILD --> GENERATE[Call Ollama chat model]
+    GENERATE --> PARSE[Parse structured response]
+    PARSE --> VALIDATE{Validation passes?}
+    VALIDATE -->|Yes| ENRICH[Apply deterministic severity<br/>and supported action templates]
+    ENRICH --> PERSIST[Persist report and audit]
+    VALIDATE -->|No, retries remain| CORRECT[Retry with validation feedback]
+    CORRECT --> GENERATE
+    VALIDATE -->|No, retries exhausted| FALLBACK[Persist explicitly degraded fallback<br/>with retry audit]
+    NOEVIDENCE --> PERSIST
+```
+
+---
+
+## 3. System Architecture
+
+| Layer | Responsibility |
+| --- | --- |
+| **Frontend** | Streamlit dashboard, log upload, incident investigation, RCA history, and report review. |
+| **Backend / API** | FastAPI endpoints, request validation, dependency wiring, health checks, and API response models. |
+| **Application** | Use-case orchestration for ingestion, retrieval, RCA generation, retries, and report queries. |
+| **Domain** | Incident, evidence, report, status, and repository contracts independent of the web framework. |
+| **Persistence** | PostgreSQL repositories for durable records; ChromaDB adapter for vector search and indexing. |
+| **AI** | Ollama-powered embeddings and chat generation, plus deterministic root-cause pattern and severity classifiers. |
+| **Validation** | Schema, source citation, evidence category, root-cause support, and consistency checks before persistence. |
+
+The backend follows Clean Architecture-inspired boundaries with repository abstractions and dependency injection. LLM output is treated as untrusted input: generated claims are checked against retrieved evidence, and unsupported or invalid responses can be retried or returned as a marked degraded report.
+
+---
+
+## 4. Implemented Features
+
+| Capability | Status | Notes |
+| --- | :---: | --- |
+| Incident creation and listing | ✅ | Incident UUIDs scope document ingestion and RCA retrieval. |
+| Log upload | ✅ | Supports UTF-8 `.log`, `.txt`, and `.md` files with upload limits. |
+| Document processing and chunking | ✅ | Normalized content, deterministic chunk IDs, line metadata, and overlap. |
+| PostgreSQL persistence | ✅ | Incidents, documents, chunks, reports, and validation audit. |
+| Embedding generation | ✅ | Ollama with configurable `nomic-embed-text` default. |
+| ChromaDB vector storage | ✅ | Incident-aware vector metadata and idempotent upserts. |
+| Semantic search and RAG | ✅ | Candidate retrieval, lightweight reranking, source catalog, and context assembly. |
+| Llama 3.1 integration | ✅ | Configurable Ollama chat model; default is `llama3.1`. |
+| RCA generation | ✅ | Structured output with bounded retries and a deterministic fallback path. |
+| Citation-based evidence | ✅ | Evidence claims must reference retrieved source IDs and exact source text. |
+| Root-cause pattern library | ✅ | Operational hypotheses include database, storage, memory, network, deployment, Kubernetes, and security patterns. |
+| RCA validation | ✅ | Schema, evidence, citation, recommendation, severity, and consistency checks. |
+| Severity classification | ✅ | Deterministic rules; model severity suggestions do not override the classifier. |
+| Recommendations and preventive actions | ✅ | Generated as advisory actions and grounded in supported patterns. |
+| RCA persistence and history | ✅ | Versioned reports with a cursor-paginated history API. |
+| Streamlit dashboard | ✅ | Dependency status, incident investigation, uploads, and report browsing. |
+| Validation audit trail | ✅ | Stores retry outputs, failed rules, categories, and rejection reasons. |
+
+**Operational guardrail:** The system does not execute remediation actions. Recommendations and preventive actions are suggestions for a responder to assess.
+
+---
+
+## 5. RCA Engine Architecture
+
+```text
+Operational logs
+      ↓
+Preprocessing and chunking
+      ↓
+Embedding generation and vector indexing
+      ↓
+Incident-scoped retrieval and reranking
+      ↓
+Root-cause pattern classification
+      ↓
+LLM structured RCA generation
+      ↓
+RCA validation and bounded retries
+      ↓
+PostgreSQL report and audit persistence
+```
+
+The classifier supplies candidate hypotheses with categories and source-grounded matching quotes. These are prompts to investigate, not proof; a candidate is accepted only when the model produces evidence that satisfies the normal citation and validation rules.
+
+### RCA terminology
+
+- **Root cause:** The underlying mechanism supported by evidence.
+- **Symptom:** An observed signal, such as a timeout or failed image pull.
+- **Impact:** The effect on a service, user, or production workload.
+- **Consequence:** A downstream outcome, such as failed requests.
+
+### Validation principles
+
+- Require valid structured output and known source IDs.
+- Tie evidence claims to retrieved excerpts and exact citations.
+- Distinguish causes from symptoms, impact, and consequences.
+- Reject unsupported root-cause summaries and contradictory confidence.
+- Keep severity classification deterministic.
+- Retry invalid generations a bounded number of times and preserve failure analysis.
+- If no valid report is produced, mark the fallback as degraded and retain its audit.
+
+**Known quality limitation:** Root-cause summary support currently uses strict lexical and negation checks. Semantically reasonable paraphrases can be rejected, leading to a degraded report. This is tracked as an RCA quality improvement; validation strictness should not be weakened without evidence and focused tests.
+
+---
+
+## 6. RAG Architecture
+
+```mermaid
+flowchart LR
+    DOC[Document upload] --> PRE[Preprocessing and normalization]
+    PRE --> CHUNK[Chunking with source metadata]
+    CHUNK --> EMB[Ollama embedding generation]
+    EMB --> VDB[(ChromaDB)]
+    QUESTION[Incident question] --> QEMB[Query embedding]
+    QEMB --> SEARCH[Vector candidate search]
+    VDB --> SEARCH
+    SEARCH --> RERANK[Lexical and vector reranking]
+    PG[(PostgreSQL)] --> VERIFY[Verify incident ownership<br/>and load source text]
+    RERANK --> VERIFY
+    VERIFY --> CONTEXT[Source catalog and context builder]
+    CONTEXT --> LLM[Ollama chat model]
+    LLM --> RCA[Structured RCA response]
+```
+
+The retrieval path requests a configurable number of vector candidates (default 15), reranks them using vector similarity and lexical overlap, and returns a smaller evidence set (default 5). Source filenames, chunk IDs, and line ranges are carried forward for citation and inspection. PostgreSQL remains authoritative for document ownership and chunk text.
+
+---
+
+## 7. Database Design
+
+### Core tables
+
+| Table | Purpose |
+| --- | --- |
+| `incidents` | Incident registry, identifying metadata, and status. |
+| `documents` | Uploaded source documents, processing state, and incident association. |
+| `document_chunks` | Chunk text and source metadata, associated with a parent document. |
+| `rca_reports` | Versioned RCA result, evidence, severity, actions, and report-level validation audit. |
+| `rca_validation_audit` | Per-attempt original model output, validation category, failed rule, and rejection reason. |
+
+### Entity relationships
+
+```mermaid
+erDiagram
+    INCIDENTS ||--o{ DOCUMENTS : owns
+    DOCUMENTS ||--o{ DOCUMENT_CHUNKS : contains
+    INCIDENTS ||--o{ RCA_REPORTS : has
+    RCA_REPORTS ||--o{ RCA_VALIDATION_AUDIT : records
+
+    INCIDENTS {
+        uuid incident_id PK
+        string incident_number UK
+        string title
+        string severity
+        string status
+    }
+    DOCUMENTS {
+        uuid document_id PK
+        uuid incident_id FK
+        string title
+        string status
+        string content_hash
+    }
+    DOCUMENT_CHUNKS {
+        uuid chunk_id PK
+        uuid document_id FK
+        text content
+        int start_line
+        int end_line
+    }
+    RCA_REPORTS {
+        uuid report_id PK
+        uuid incident_id FK
+        int version
+        text root_cause
+        float confidence
+        boolean degraded
+    }
+    RCA_VALIDATION_AUDIT {
+        bigint audit_id PK
+        uuid report_id FK
+        int attempt_number
+        string validation_category
+        string failed_rule
+        text rejection_reason
+    }
+```
+
+Database migrations are maintained in [`database/postgres/migrations`](database/postgres/migrations). Apply them in numerical order before starting the API; the Windows startup script does not apply migrations automatically.
+
+---
+
+## 8. Technology Stack
+
+| Area | Technologies |
+| --- | --- |
+| Software engineering | Python 3.11+, Pydantic, pytest, Ruff, mypy |
+| API and application | FastAPI, Uvicorn |
+| User interface | Streamlit |
+| Relational database | PostgreSQL, asyncpg |
+| Vector database | ChromaDB |
+| LLM runtime | Ollama, Llama 3.1 |
+| Embeddings | Ollama `nomic-embed-text` |
+| Architecture | Clean Architecture-inspired layers, repository pattern, dependency injection, SOLID principles |
+| AI engineering | RAG, structured generation, evidence grounding, retries, validation and auditability |
+| DevOps / SRE | Health and readiness checks, local service orchestration, incident-scoped retrieval |
+
+LangGraph orchestration, MLflow integration, and Prometheus/Grafana operational metrics are roadmap items, not currently integrated platform capabilities.
+
+---
+
+## 9. Project Structure
+
+```text
+AI_SRE_Copilot/
+├── backend/
+│   ├── app/
+│   │   ├── application/       # Use cases, prompts, services, DTOs
+│   │   ├── core/              # Settings, logging, shared runtime setup
+│   │   ├── domain/            # Entities, value objects, repository contracts
+│   │   ├── infrastructure/    # PostgreSQL, ChromaDB, Ollama adapters
+│   │   └── interfaces/        # FastAPI routes and request/response schemas
+│   └── tests/                 # Backend unit and integration tests
+├── frontend/
+│   ├── app.py                 # Streamlit entry point
+│   ├── pages/                 # Dashboard and investigation pages
+│   ├── src/                   # UI clients and shared frontend code
+│   └── tests/                 # Frontend tests
+├── database/
+│   └── postgres/migrations/   # Ordered PostgreSQL schema migrations
+├── rag/                       # RAG components and related tests
+├── agents/                    # Agent-related scaffolding and experiments
+├── docs/                      # Architecture, API, operations, and runbooks
+├── config/                    # Environment-specific configuration
+├── datasets/                  # Dataset organization and samples
+├── ml_models/                 # Model workflow scaffolding and experiments
+├── monitoring/                # Monitoring and dashboard configuration
+├── docker/                    # Development and production container assets
+├── k8s/                       # Kubernetes manifests and overlays
+├── jenkins/                   # Jenkins pipeline and shared-library assets
+├── scripts/                   # Developer and operational scripts
+├── .env.example               # Safe configuration template
+├── pyproject.toml             # Python package and tooling configuration
+├── start-ai-sre-copilot.bat   # Windows local startup helper
+└── README.md
+```
+
+The presence of scaffolding directories does not imply that every deployment, MLOps, or agentic workflow is fully integrated.
+
+---
+
+## 10. End-to-End Workflow
+
+```text
+Create incident
+      ↓
+Upload logs
+      ↓
+Validate, normalize, and store documents
+      ↓
+Chunk content and create embeddings
+      ↓
+Index vectors in ChromaDB
+      ↓
+Ask an incident-specific question
+      ↓
+Retrieve and rerank source evidence
+      ↓
+Classify candidate operational patterns
+      ↓
+Generate an evidence-grounded RCA
+      ↓
+Validate citations, claims, and consistency
+      ↓
+Persist report and validation audit
+      ↓
+Review findings and sources in Streamlit
+```
+
+---
+
+## 11. RCA Benchmarking
+
+The benchmark suite is intended to evaluate evidence retrieval and RCA quality—not just whether the model returns valid JSON. Each scenario should record expected cause, source citation quality, validation outcome, confidence, latency, and fallback behavior. Do not treat the table below as a performance claim.
+
+| Scenario | Expected failure class | Current benchmark status | Notes |
+| --- | --- | --- | --- |
+| Database pool exhaustion | Database failure | Not yet benchmarked | Add logs with explicit pool saturation evidence. |
+| `CrashLoopBackOff` | Kubernetes/workload failure | Not yet benchmarked | Measure cause-vs-symptom classification. |
+| `ImagePullBackOff` | Image retrieval/deployment failure | Observed; RCA degraded | Candidate matched, but a paraphrase failed lexical evidence-support validation. |
+| OOM / `OOMKilled` | Memory failure | Not yet benchmarked | Validate workload and impact citations. |
+| DNS failure | Network failure | Not yet benchmarked | Include resolver error and affected service evidence. |
+| Disk full | Storage failure | Not yet benchmarked | Include filesystem and write-failure context. |
+| Production outage | Service-impact classification | Not yet benchmarked | Test severity and impact grounding. |
+
+### Benchmark result template
+
+| Scenario | Expected root cause | Retrieval hit@k | Citation validity | Validator outcome | Confidence | End-to-end latency |
+| --- | --- | ---: | --- | --- | ---: | ---: |
+| Example scenario | Expected finding | TBD | TBD | TBD | TBD | TBD |
+
+Use multiple runs and a fixed evidence corpus before publishing aggregate quality or latency claims.
+
+---
+
+## 12. Screenshots
+
+Screenshots are placeholders until reviewed captures are added. Suggested location: `docs/screenshots/`.
+
+| View | Screenshot |
+| --- | --- |
+| Dashboard | *Placeholder — add `dashboard.png`* |
+| Upload Logs | *Placeholder — add `upload-logs.png`* |
+| Incident Investigation | *Placeholder — add `incident-investigation.png`* |
+| RCA Reports | *Placeholder — add `rca-reports.png`* |
+
+---
+
+## 13. Local Setup
+
+### Prerequisites
+
+- Windows with PowerShell (the quick-start scripts are Windows-specific), or equivalent manually configured services
+- Python 3.11 or newer
+- PostgreSQL 16
+- Ollama
+- ChromaDB
+
+### 1. Create the Python environment
 
 ```powershell
+git clone https://github.com/harirammeganathan-gitman/AI-SRE-Copilot.git
+Set-Location AI-SRE-Copilot
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 Copy-Item .env.example .env
-uvicorn backend.app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-The liveness endpoint is available at `/health/live`. Readiness reports
-PostgreSQL, ChromaDB, and both configured Ollama models.
+### 2. Configure PostgreSQL
 
-## Windows quick start
+Provision a PostgreSQL database and dedicated user using your preferred local tooling. Keep connection details in local-only configuration; do not put credentials or configuration assignments in this README.
 
-From the repository root, double-click `start-ai-sre-copilot.bat` or run it
-from Command Prompt. It starts the existing PostgreSQL container if needed,
-starts Ollama and ChromaDB only when their health endpoints are unavailable,
-then starts FastAPI on port 8000 and Streamlit on port 8502. Each launched
-service gets its own window for logs. The script does not apply database
-migrations; apply migrations 001–006 once before the first API startup.
-
-Run `restart-ai-sre-copilot.bat` to restart only this project's FastAPI,
-ChromaDB, and Streamlit processes. It leaves the PostgreSQL container and
-Ollama running, and does not delete database or vector data. The restart script
-only stops listeners whose process command line belongs to this repository.
-Both scripts require Docker Desktop, the repository `.venv`, and `curl.exe`.
-
-## Log ingestion boundary
-
-Create/list incidents with `POST /api/v1/incidents` and
-`GET /api/v1/incidents`. The human-facing `incident_number` (for example
-`INC-1001`) is unique; APIs use the returned UUID as `incident_id`.
-The versioned `POST /api/v1/log-batches` endpoint requires that UUID as a
-multipart field along with a `file` (`.log`, `.txt`, or `.md`) and `source_type`.
-Files must be UTF-8 and are bounded by `AI_SRE_MAX_UPLOAD_SIZE_BYTES`. Content
-is newline-normalized and Unicode NFC-normalized; the SHA-256 is calculated
-from the original bytes.
-Chunks contain at most 1,000 Unicode code points with 150 code points of
-overlap. Chunk metadata line numbers are zero-based and inclusive.
-
-PostgreSQL is the source of truth. Apply these migrations in order before
-starting the API:
-
-1. `database/postgres/migrations/001_document_ingestion.sql`
-2. `database/postgres/migrations/002_rca_reports.sql`
-3. `database/postgres/migrations/003_incidents.sql`
-4. `database/postgres/migrations/004_rca_quality.sql`
-5. `database/postgres/migrations/005_rca_validation_audit.sql`
-6. `database/postgres/migrations/006_rca_validation_audit_table.sql`
-
-The incident migration creates the incident registry and foreign keys from
-documents and RCA reports. Chunks are associated through their parent document;
-Chroma metadata carries a derived incident UUID for efficient filtering.
-Document deduplication is scoped to an incident, so identical content can be
-ingested once per incident without inheriting another incident's association.
-Chunks are committed before embedding/indexing; failed indexing can be retried
-from persisted chunks. Deterministic chunk IDs and ChromaDB upserts make retries
-idempotent.
-
-Set `AI_SRE_DATABASE_URL`, `AI_SRE_OLLAMA_BASE_URL`, and `AI_SRE_CHROMA_URL` to
-enable ingestion and indexing. Ollama must have the configured embedding model
-available (default: `nomic-embed-text`). ChromaDB uses the
-`incident_knowledge_base` collection. If any required dependency is not
-configured, the ingestion endpoint reports that the service is unavailable
-instead of storing data ephemerally.
-
-## RAG retrieval
-
-`POST /api/v1/rag/search` embeds the query, retrieves up to
-`AI_SRE_TOP_K_RETRIEVE` candidates (default 15), reranks them using lexical
-overlap combined with cosine similarity, and returns at most
-`AI_SRE_TOP_K_RERANK` cited chunks (default 5) with a source-labeled context.
-The endpoint preserves source filename and zero-based inclusive line ranges.
-Document type, incident, service, environment, and observed-time filters are
-applied by ChromaDB when supplied. Incident-filtered vector hits are also
-verified against the PostgreSQL document-to-incident relationship before their
-text is used as context. The reranker is intentionally lightweight;
-evaluate it against incident-specific relevance judgments before relying on it
-for operational decisions.
-
-## RCA generation
-
-`POST /api/v1/incidents/{incident_id}/rca` accepts `{"question":"..."}`.
-The service retrieves evidence for the incident, prompts Ollama using the
-configured chat model (`AI_SRE_OLLAMA_CHAT_MODEL`, default `llama3.1`), validates
-the response against a strict JSON schema, and maps model-provided source IDs
-back to the retrieved citations. Unknown or fabricated source IDs are rejected
-and retried; if retrieval returns no sources, the service returns a
-low-confidence report that explicitly states the evidence is insufficient
-without calling the model.
-
-The RCA prompt distinguishes symptoms, underlying causes, impact, and
-consequences, and favors the deepest cause supported by evidence. When the
-evidence does not establish a cause, it instructs the model to set confidence
-at or below 0.30 and identify the missing evidence in `limitations`. Above 0.70,
-the prompt requires an affirmative root-cause statement while still allowing
-limitations about other unsupported details.
-
-When no root cause is supported, the `root_cause` field must use exactly
-`"Unable to determine root cause from the retrieved evidence."`. Do not
-substitute `unknown`, `undetermined`, `unclear`, or `possible`. Such reports
-must use confidence at or below 0.30 and must not include a
-`root_cause`-categorized evidence claim. Supported symptoms may still be cited
-verbatim; citation validation remains strict. The deterministic no-evidence
-and degraded fallbacks use this same root-cause value.
-
-The RCA validator runs before report persistence. Evidence claims must quote a
-cited retrieved source; the cited chunk must exist in the retrieval result.
-Claims are categorized as root cause, symptom, impact, consequence, or severity.
-Contradictory confidence/limitation statements, unsupported summaries, and
-misclassified database timeouts, service unavailability, or request failures
-are rejected and retried.
-
-Before RCA generation, a rule-based pattern library scans retrieved excerpts
-for operational root-cause candidates across database, storage, memory, network,
-deployment, Kubernetes, and security failures. Candidate category, proposed
-cause, exact matching quote, source ID, severity suggestion, and
-recommendation/preventive-action templates are supplied to the model as
-hypotheses. Templates are used only when the corresponding exact quote is
-included in a cited root-cause evidence claim. Severity suggestions never
-override deterministic severity classification. Candidates do not establish a
-cause: the model must still cite exact retrieved evidence, and all existing
-validation rules remain in force.
-Recognized examples include disk capacity exhaustion (`No space left on
-device`), container image unavailability, `ImagePullBackOff`, DNS resolution
-failure, `OutOfMemoryError`, and `CrashLoopBackOff`.
-
-Severity is assigned by a deterministic classifier, not accepted from the LLM:
-production-wide outages and multiple unavailable services map to P1; service
-unavailability, request failures, database timeouts, connection-pool exhaustion,
-and CrashLoopBackOff map to P2; high/network latency, partial degradation, and
-memory leaks map to P3; warnings without failure indicators map to P4. A
-determined root cause must have a known severity, actionable recommendations,
-and preventive actions. These actions are generated from the supported
-root-cause pattern and are suggestions, not claims that remediation has already
-occurred.
-
-After the configured three failed generation/validation attempts, the service
-returns and persists an explicitly marked degraded report when it can extract
-cited evidence deterministically. Its limitations identify the fallback and
-remaining unknowns. Each report stores a 0–100 consistency score based on root
-cause validity, citation support, recommendation quality, preventive-action
-quality, and severity assignment (25, 25, 15, 15, and 20 points respectively).
-Legacy rows receive a score of zero until regenerated.
-
-Example:
-
-| | Before (invalid when the source shows pool exhaustion) | After (source-supported) |
-| --- | --- | --- |
-| Root cause | Database timeout | Connection pool exhaustion |
-| Symptom | — | Database timeout |
-| Impact | — | Service unavailable |
-| Consequence | Request processing failed, reported as the root cause | Request processing failed |
-
-If the evidence only shows symptoms and does not establish a causal mechanism,
-the RCA must use the approved uncertainty phrase above, set confidence at or
-below 0.30, and state what evidence is missing. For example, `"Connection pool
-exhausted"` is an actual root cause only when that claim is supported by cited
-evidence.
-
-`AI_SRE_RCA_TIMEOUT_SECONDS`, `AI_SRE_RCA_MAX_ATTEMPTS`, and
-`AI_SRE_RCA_RETRY_BACKOFF_SECONDS` configure model timeout and bounded retries.
-The Streamlit RCA request timeout is derived from these settings to cover the
-retrieval embedding call, ChromaDB query, incident/chunk/report database
-operations, all model attempts, retry backoff, and processing overhead;
-connection establishment remains capped at five seconds.
-Ollama must have both configured models available for readiness and operation.
-Successful RCA reports are persisted with an incident-scoped version number.
-The report history API provides cursor pagination through
-`GET /api/v1/rca-reports`; use `GET /api/v1/rca-reports/{report_id}` for report
-details. The dashboard aggregates document, chunk, and report counts at
-`GET /api/v1/dashboard/summary`.
-
-## Streamlit user interface
-
-Start the UI from the repository root in a second terminal:
+Apply migrations **001–006 in order**. With `psql` installed, the following commands prompt for the database password when needed:
 
 ```powershell
-streamlit run frontend/app.py --server.port 8502
+Get-ChildItem database\postgres\migrations\*.sql |
+  Sort-Object Name |
+  ForEach-Object {
+    psql -h localhost -U ai_sre_copilot -d ai_sre_copilot -f $_.FullName
+  }
 ```
 
-Configure `AI_SRE_API_BASE_URL` (default `http://localhost:8000`) to point the
-UI at the API. The Dashboard shows PostgreSQL-backed counts and dependency
-readiness. Upload Logs accepts `.log`, `.txt`, and `.md` files; its upload
-history is scoped to the current Streamlit browser session. Incident
-Investigation exposes RAG search and cited RCA generation. RCA Reports browses
-the persisted report history, assessment and consistency score, organized
-findings, deduplicated citations, actions, limitations, and JSON downloads.
-The live dependency monitor is available at
-`http://localhost:8502/health` (or the configured Streamlit port); it refreshes FastAPI, PostgreSQL, ChromaDB, and
-Ollama model readiness every 10 seconds.
+The startup helper expects the PostgreSQL container to exist; it can start a stopped container but does not create the database or apply migrations.
 
-## Validation
+### 3. Configure ChromaDB and Ollama
+
+Configure the local database, Ollama, ChromaDB, model selection, retrieval limits, and RCA retry behavior using local-only settings. The repository provides a configuration template; keep its values and any credentials out of README files and source control.
+
+Start the Ollama server in one terminal:
+
+```powershell
+ollama serve
+```
+
+In another terminal, download the configured models:
+
+```powershell
+ollama pull llama3.1
+ollama pull nomic-embed-text
+```
+
+Start ChromaDB in another terminal if not using the project startup helper:
+
+```powershell
+.\.venv\Scripts\chroma.exe run --host 127.0.0.1 --port 8001 --path .\chroma_data
+```
+
+### 4. Run the application
+
+For the local Windows setup, the helper starts available services and opens separate windows for logs:
+
+```powershell
+.\start-ai-sre-copilot.bat
+```
+
+The helper does not apply migrations. To start the API and UI manually in separate terminals:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run frontend\app.py --server.port 8502
+```
+
+The Streamlit UI must be configured to reach the local API endpoint. Never commit local configuration files or real credentials; use a deployment secret manager outside local development.
+
+### Useful endpoints
+
+| Purpose | Endpoint |
+| --- | --- |
+| Liveness | `GET /health/live` |
+| Readiness | `GET /health/ready` |
+| Create/list incidents | `POST /api/v1/incidents`, `GET /api/v1/incidents` |
+| Upload logs | `POST /api/v1/log-batches` |
+| Search evidence | `POST /api/v1/rag/search` |
+| Generate RCA | `POST /api/v1/incidents/{incident_id}/rca` |
+| Browse RCA history | `GET /api/v1/rca-reports` |
+
+### Run tests and quality checks
 
 ```powershell
 pytest
@@ -210,110 +500,55 @@ ruff check .
 mypy backend
 ```
 
-## Live end-to-end validation
+The live end-to-end integration test requires PostgreSQL, ChromaDB, and Ollama. See [`backend/tests/integration`](backend/tests/integration) for its opt-in instructions.
 
-Start dependencies in this order: PostgreSQL, ChromaDB, and Ollama; apply
-migrations 001–006; then start FastAPI and Streamlit. Ollama must have both
-`nomic-embed-text` and `llama3.1` available. For the current local setup, use
-the health URLs below:
+---
 
-| Service | Check |
+## 14. Current Status
+
+| Area | Status |
 | --- | --- |
-| PostgreSQL | `docker exec ai-sre-copilot-postgres pg_isready -U ai_sre_copilot -d ai_sre_copilot` |
-| ChromaDB | `http://localhost:8001/api/v2/heartbeat` |
-| Ollama | `http://localhost:11434/api/tags` |
-| FastAPI liveness | `http://localhost:8000/health/live` |
-| FastAPI readiness | `http://localhost:8000/health/ready` |
-| Streamlit monitor | `http://localhost:8502/health` |
+| Showcase milestone | **v1.0.0** |
+| MVP | **Complete for the local incident-to-RCA workflow** |
+| Architecture | **Validated in local development and integration flows** |
+| End-to-end workflow | **Implemented and exercised; RCA quality benchmarking continues** |
+| Python package metadata | `0.1.0` in `pyproject.toml` |
 
-Expected FastAPI readiness is HTTP 200 with `status: "ready"` and true checks
-for PostgreSQL, ChromaDB, both Ollama models, ingestion, RAG, and RCA.
+The v1.0.0 label is the README showcase milestone; it is not a claim that the Python package has been published as version 1.0.0 or that the platform is production-certified.
 
-The automated live integration test creates two isolated test incidents,
-uploads identical log bytes, validates PostgreSQL and Chroma ownership, checks
-incident-filtered retrieval, generates/persists an RCA, and removes its test
-records afterward. Run it only when the local services are available:
+---
 
-```powershell
-$env:AI_SRE_RUN_LIVE_E2E = "1"
-.\.venv\Scripts\python.exe -m pytest backend\tests\integration\test_live_end_to_end.py -q
-```
+## 15. Future Roadmap
 
-The API workflow can also be exercised directly in PowerShell:
+| Version | Planned work |
+| --- | --- |
+| **v1.1.x** | RCA quality improvements, validator diagnostics, and extended benchmark suite. |
+| **v1.2.0** | LangGraph multi-agent investigation workflows with explicit tool boundaries and human review. |
+| **v1.3.0** | Incident classification and routing assistance. |
+| **v1.4.0** | Severity prediction models evaluated against deterministic baselines. |
+| **v1.5.0** | MLflow integration for experiment tracking and model lifecycle management. |
+| **v1.6.0** | Prometheus metrics and Grafana dashboards for service and pipeline observability. |
+| **v2.0.0** | Expanded Jenkins, Kubernetes, and production deployment workflows with security and reliability hardening. |
 
-```powershell
-$incident = Invoke-RestMethod -Method Post `
-  -Uri http://localhost:8000/api/v1/incidents `
-  -ContentType "application/json" `
-  -Body (@{ incident_number = "INC-1001"; title = "Database timeout"; severity = "P2" } | ConvertTo-Json)
-$incidentId = $incident.incident_id
+Roadmap entries describe intended work, not current functionality or delivery commitments.
 
-curl.exe -F "incident_id=$incidentId" -F "source_type=application" `
-  -F "file=@database.log" http://localhost:8000/api/v1/log-batches
+---
 
-Invoke-RestMethod -Method Post `
-  -Uri http://localhost:8000/api/v1/rag/search `
-  -ContentType "application/json" `
-  -Body (@{ query = "Why did production fail?"; incident_id = $incidentId } | ConvertTo-Json)
+## 16. Key Learnings and Engineering Concepts
 
-Invoke-RestMethod -Method Post `
-  -Uri "http://localhost:8000/api/v1/incidents/$incidentId/rca" `
-  -ContentType "application/json" `
-  -Body (@{ question = "Why did production fail?" } | ConvertTo-Json)
-```
+- **Software engineering:** Modular design, typed boundaries, testability, linting, and maintainable documentation.
+- **Backend engineering:** REST API design, request validation, async service integration, and health/readiness endpoints.
+- **Database design:** Relational ownership, migrations, incident-scoped data, versioned reports, and auditable retries.
+- **RAG:** Chunking, embeddings, vector retrieval, reranking, context construction, and source attribution.
+- **LLM engineering:** Structured output, prompt constraints, bounded retries, and configurable local inference.
+- **AI guardrails:** Treating retrieved content and model responses as untrusted; requiring evidence-grounded claims.
+- **Validation systems:** Explicit failure categories, deterministic rules, quality scoring, and persisted rejection analysis.
+- **DevOps and SRE:** Service orchestration, readiness checks, dependency health, and incident investigation workflows.
+- **MLOps:** Evaluation and model lifecycle management are planned; MLflow is not yet integrated.
+- **Agentic AI:** Multi-agent orchestration is planned; current RCA generation is an orchestrated service flow, not an autonomous agent system.
 
-Use an unused incident number when repeating this sample. The upload receipt
-should return the same `incident_id`; RAG sources and the generated report
-should identify only that incident.
+---
 
-1. Open Streamlit's **Upload Logs** page and create `INC-1001` (or another
-   unique incident number).
-2. Select that incident and upload a UTF-8 log containing a recognizable
-   database failure, such as `database timeout; connection pool exhausted`.
-   The receipt should include the incident UUID, document UUID, and chunk
-   count. Re-uploading the same bytes to the same incident should say
-   **Duplicate**; uploading those bytes to a different incident should create
-   a separate incident-scoped document.
-3. Run **Incident Investigation** for the selected incident. Search results
-   should cite only that incident's documents. Generate an RCA and confirm the
-   report shows the same incident and source chunk.
-4. Open **RCA Reports**, filter by the incident, verify the report version and
-   citations, then download its JSON.
-5. Verify the PostgreSQL relationships and report versions:
+## 17. License
 
-```sql
-SELECT i.incident_number, d.document_id, d.incident_id, COUNT(c.chunk_id) AS chunks
-FROM incidents AS i
-JOIN documents AS d ON d.incident_id = i.incident_id
-LEFT JOIN document_chunks AS c ON c.document_id = d.document_id
-WHERE i.incident_number = 'INC-1001'
-GROUP BY i.incident_number, d.document_id, d.incident_id;
-
-SELECT i.incident_number, r.report_id, r.version, r.incident_id
-FROM incidents AS i
-JOIN rca_reports AS r ON r.incident_id = i.incident_id
-WHERE i.incident_number = 'INC-1001'
-ORDER BY r.version;
-```
-
-Each document row should have the selected incident UUID, each chunk should
-join through its parent document, and report versions should increase per
-incident. Embeddings are stored in the `incident_knowledge_base` Chroma
-collection; PostgreSQL remains authoritative for document ownership and chunk
-text.
-
-Troubleshooting:
-
-- If readiness reports PostgreSQL unhealthy, confirm migrations 001–006 were
-  applied and the API's database URL targets the expected database.
-- If upload returns 404, select an incident from the API/UI list; API calls use
-  the UUID, not the display key.
-- If RAG returns no sources, confirm the Chroma collection has vectors and the
-  upload receipt's incident matches the investigation selection. For vectors
-  created before incident-aware ingestion, re-ingest/re-index after verifying
-  their PostgreSQL incident association.
-- If RCA reports no evidence, first validate RAG search for the same incident;
-  RCA intentionally does not use evidence from other incidents.
-
-Do not commit `.env` or credentials. Production secrets must be injected by the
-deployment platform's secret manager.
+This project is distributed under the **MIT License**. See [`LICENSE`](LICENSE) for the full text.
