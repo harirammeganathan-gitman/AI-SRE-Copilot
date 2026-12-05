@@ -90,9 +90,9 @@ flowchart TD
     MATCH --> BUILD[Build prompt with source catalog<br/>and candidate hypotheses]
     BUILD --> GENERATE[Call Ollama chat model]
     GENERATE --> PARSE[Parse structured response]
-    PARSE --> VALIDATE{Validation passes?}
-    VALIDATE -->|Yes| ENRICH[Apply deterministic severity<br/>and supported action templates]
-    ENRICH --> PERSIST[Persist report and audit]
+    PARSE --> ENRICH[Apply deterministic severity;<br/>use verified classifier guidance if unknown;<br/>generate supported action templates]
+    ENRICH --> VALIDATE{Validation passes?}
+    VALIDATE -->|Yes| PERSIST[Persist report and audit]
     VALIDATE -->|No, retries remain| CORRECT[Retry with validation feedback]
     CORRECT --> GENERATE
     VALIDATE -->|No, retries exhausted| FALLBACK[Persist explicitly degraded fallback<br/>with retry audit]
@@ -110,8 +110,8 @@ flowchart TD
 | **Application** | Use-case orchestration for ingestion, retrieval, RCA generation, retries, and report queries. |
 | **Domain** | Incident, evidence, report, status, and repository contracts independent of the web framework. |
 | **Persistence** | PostgreSQL repositories for durable records; ChromaDB adapter for vector search and indexing. |
-| **AI** | Ollama-powered embeddings and chat generation, plus deterministic root-cause pattern and severity classifiers. |
-| **Validation** | Schema, source citation, evidence category, root-cause support, and consistency checks before persistence. |
+| **AI** | Ollama-powered embeddings and chat generation, deterministic root-cause and severity classifiers, and canonical evidence pattern matching. |
+| **Validation** | Schema, source citation, evidence category, verified canonical support, and consistency checks before persistence. |
 
 The backend follows Clean Architecture-inspired boundaries with repository abstractions and dependency injection. LLM output is treated as untrusted input: generated claims are checked against retrieved evidence, and unsupported or invalid responses can be retried or returned as a marked degraded report.
 
@@ -121,7 +121,7 @@ The backend follows Clean Architecture-inspired boundaries with repository abstr
 
 | Capability | Status | Notes |
 | --- | :---: | --- |
-| Incident creation and listing | ✅ | Incident UUIDs scope document ingestion and RCA retrieval. |
+| Incident creation and listing | ✅ | Incident UUIDs scope document ingestion and RCA retrieval; the UI validates create requests against the API schema and shows field-specific errors before sending. |
 | Log upload | ✅ | Supports UTF-8 `.log`, `.txt`, and `.md` files with upload limits. |
 | Document processing and chunking | ✅ | Normalized content, deterministic chunk IDs, line metadata, and overlap. |
 | PostgreSQL persistence | ✅ | Incidents, documents, chunks, reports, and validation audit. |
@@ -130,14 +130,14 @@ The backend follows Clean Architecture-inspired boundaries with repository abstr
 | Semantic search and RAG | ✅ | Candidate retrieval, lightweight reranking, source catalog, and context assembly. |
 | Llama 3.1 integration | ✅ | Configurable Ollama chat model; default is `llama3.1`. |
 | RCA generation | ✅ | Structured output with bounded retries and a deterministic fallback path. |
-| Citation-based evidence | ✅ | Evidence claims must reference retrieved source IDs and exact source text. |
-| Root-cause pattern library | ✅ | Operational hypotheses include database, storage, memory, network, deployment, Kubernetes, and security patterns. |
-| RCA validation | ✅ | Schema, evidence, citation, recommendation, severity, and consistency checks. |
-| Severity classification | ✅ | Deterministic rules; model severity suggestions do not override the classifier. |
+| Citation-based evidence | ✅ | Claims cite retrieved source IDs and exact source quotes; verified canonical root-cause, impact, and consequence claims may be phrased differently from their supporting quote. |
+| Root-cause pattern library | ✅ | Operational hypotheses include database, storage, memory, network, deployment, Kubernetes, security, and resource-saturation patterns. |
+| RCA validation | ✅ | Schema, strict citation, category-specific evidence, verified canonical support, recommendation, severity, preventive-action, and consistency checks. |
+| Severity classification | ✅ | Deterministic severity takes precedence; when it is unknown, a verified classifier-backed root-cause candidate may supply severity guidance. |
 | Recommendations and preventive actions | ✅ | Generated as advisory actions and grounded in supported patterns. |
 | RCA persistence and history | ✅ | Versioned reports with a cursor-paginated history API. |
 | Streamlit dashboard | ✅ | Dependency status, incident investigation, uploads, and report browsing. |
-| Validation audit trail | ✅ | Stores retry outputs, failed rules, categories, and rejection reasons. |
+| Validation audit trail | ✅ | Stores retry outputs, failed rules, categories, rejection reasons, and support details including support type, source quote, source ID, and validated claim. |
 
 **Operational guardrail:** The system does not execute remediation actions. Recommendations and preventive actions are suggestions for a responder to assess.
 
@@ -163,7 +163,7 @@ RCA validation and bounded retries
 PostgreSQL report and audit persistence
 ```
 
-The classifier supplies candidate hypotheses with categories and source-grounded matching quotes. These are prompts to investigate, not proof; a candidate is accepted only when the model produces evidence that satisfies the normal citation and validation rules.
+The root-cause and canonical-evidence classifiers supply candidate hypotheses or outcomes with source-grounded matching quotes. These are not proof on their own: canonical support is accepted only when the candidate and source quote are verified against retrieved evidence and the cited source IDs match. Citation validation remains strict.
 
 ### RCA terminology
 
@@ -175,14 +175,16 @@ The classifier supplies candidate hypotheses with categories and source-grounded
 ### Validation principles
 
 - Require valid structured output and known source IDs.
-- Tie evidence claims to retrieved excerpts and exact citations.
+- Require cited source IDs and exact source quotes for citations. For root causes, impacts, and consequences, accept exact quotes, existing lexical overlap, or verified canonical classifier mappings.
 - Distinguish causes from symptoms, impact, and consequences.
 - Reject unsupported root-cause summaries and contradictory confidence.
-- Keep severity classification deterministic.
+- Keep deterministic severity authoritative; use severity guidance from a verified root-cause candidate only when deterministic severity is unknown.
+- Keep symptoms, recommendations, and preventive actions subject to their existing strict evidence checks.
+- Record each validated claim's support type (`exact_quote`, `lexical_overlap`, `canonical_root_cause`, `canonical_impact`, or `canonical_consequence`) with its source quote, source ID, and validated claim.
 - Retry invalid generations a bounded number of times and preserve failure analysis.
 - If no valid report is produced, mark the fallback as degraded and retain its audit.
 
-**Known quality limitation:** Root-cause summary support currently uses strict lexical and negation checks. Semantically reasonable paraphrases can be rejected, leading to a degraded report. This is tracked as an RCA quality improvement; validation strictness should not be weakened without evidence and focused tests.
+**Evaluation limitation:** Canonical support handles verified classifier-backed patterns, but benchmark results are deterministic and mocked regressions; real-corpus evaluation is still pending. Citation, source ownership, and unsupported-claim safeguards remain enforced.
 
 ---
 
@@ -496,6 +498,8 @@ The Streamlit UI must be configured to reach the local API endpoint. Never commi
 | Search evidence | `POST /api/v1/rag/search` |
 | Generate RCA | `POST /api/v1/incidents/{incident_id}/rca` |
 | Browse RCA history | `GET /api/v1/rca-reports` |
+
+Incident creation follows the backend `IncidentCreateRequest` schema. The incident number must match `INC-` followed by uppercase letters or digits in hyphen-separated segments (for example, `INC-TEST-ET-123`) and be at most 50 characters. The title must be 1–300 characters; severity must be P1–P4; optional service and environment names are limited to 200 and 100 characters. If `detected_at` is supplied through the API, it must include a timezone. The Streamlit UI uppercases the incident number and validates the request locally, showing field-specific errors without sending invalid input to the API. The backend remains authoritative for API clients.
 
 ### Run tests and quality checks
 
