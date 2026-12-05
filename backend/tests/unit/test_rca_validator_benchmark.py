@@ -16,6 +16,7 @@ from backend.app.application.services.rca_validator import RcaValidationError, R
 from backend.app.application.services.root_cause_classifier import RootCauseClassifier
 from backend.app.application.services.severity_classifier import Severity, SeverityClassifier
 from backend.app.domain.value_objects.evidence import EvidenceReference
+from backend.app.domain.value_objects.rca_evidence import RcaEvidenceCategory
 
 _CASES = (
     (
@@ -325,7 +326,7 @@ def test_canonical_impact_and_consequence_benchmark_regressions(
     ],
 )
 def test_benchmark_rejects_outcome_claim_without_quote_or_mapping(
-    category: str,
+    category: RcaEvidenceCategory,
     claim: str,
     impact_summary: str,
 ) -> None:

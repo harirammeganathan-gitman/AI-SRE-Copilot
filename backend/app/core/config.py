@@ -131,7 +131,7 @@ class Settings(BaseSettings):
         retry_delay = self.rca_retry_backoff_seconds * sum(
             2**attempt for attempt in range(self.rca_max_attempts - 1)
         )
-        return (
+        return float(
             self.rca_timeout_seconds * (self.rca_max_attempts + 1)
             + retry_delay
             + CHROMA_QUERY_TIMEOUT_SECONDS

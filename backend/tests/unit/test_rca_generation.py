@@ -38,6 +38,15 @@ class FakeRagService:
         return (await self.search(query)).sources
 
 
+def _schema_value(schema: dict[str, object], *path: str) -> object:
+    value: object = schema
+    for key in path:
+        assert isinstance(value, dict)
+        assert key in value
+        value = value[key]
+    return value
+
+
 class FakeChatGenerator:
     model_name = "llama3.1"
 
@@ -228,14 +237,27 @@ async def test_rca_generation_maps_only_valid_retrieved_citations() -> None:
     assert len(chat.prompts) == 2
     assert "failed JSON or citation validation" in chat.prompts[1]
     assert "properties" in chat.schemas[0]
-    evidence_schema = chat.schemas[0]["$defs"]["RcaGeneratedEvidence"]
-    source_ids_schema = evidence_schema["properties"]["source_ids"]
-    assert source_ids_schema["items"]["enum"] == [
+    assert _schema_value(
+        chat.schemas[0],
+        "$defs",
+        "RcaGeneratedEvidence",
+        "properties",
+        "source_ids",
+        "items",
+        "enum",
+    ) == [
         first_source.chunk_id,
         unused_source.chunk_id,
     ]
-    assert source_ids_schema["uniqueItems"] is True
-    assert chat.schemas[0]["properties"]["severity"]["enum"] == [
+    assert _schema_value(
+        chat.schemas[0],
+        "$defs",
+        "RcaGeneratedEvidence",
+        "properties",
+        "source_ids",
+        "uniqueItems",
+    ) is True
+    assert _schema_value(chat.schemas[0], "properties", "severity", "enum") == [
         "P1",
         "P2",
         "P3",
@@ -502,7 +524,7 @@ async def test_rca_generation_assigns_severity_from_retrieved_evidence() -> None
 
     assert report.severity == "P2"
     assert report.degraded is True
-    assert chat.schemas[0]["properties"]["severity"]["enum"] == [
+    assert _schema_value(chat.schemas[0], "properties", "severity", "enum") == [
         "P1",
         "P2",
         "P3",
