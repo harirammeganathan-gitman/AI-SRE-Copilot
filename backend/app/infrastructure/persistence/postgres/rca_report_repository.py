@@ -15,6 +15,7 @@ from backend.app.domain.value_objects.rca_evidence import RcaEvidenceClaim
 from backend.app.domain.value_objects.rca_validation_audit import (
     RcaValidationAttempt,
     RcaValidationFailure,
+    RcaValidationSupport,
 )
 from backend.app.domain.value_objects.statuses import RcaReportStatus
 
@@ -99,6 +100,16 @@ class PostgresRcaReportRepository:
                                 ],
                                 "rejection_reason": item.rejection_reason,
                                 "created_at": item.created_at.isoformat(),
+                                "support_details": [
+                                    {
+                                        "category": detail.category,
+                                        "support_type": detail.support_type,
+                                        "source_id": detail.source_id,
+                                        "source_quote": detail.source_quote,
+                                        "validated_claim": detail.validated_claim,
+                                    }
+                                    for detail in item.support_details
+                                ],
                             }
                             for item in saved_report.validation_audit
                         ]
@@ -281,6 +292,16 @@ class PostgresRcaReportRepository:
                         datetime.fromisoformat(item["created_at"])
                         if item.get("created_at")
                         else generated_at
+                    ),
+                    support_details=tuple(
+                        RcaValidationSupport(
+                            category=detail["category"],
+                            support_type=detail["support_type"],
+                            source_id=detail["source_id"],
+                            source_quote=detail["source_quote"],
+                            validated_claim=detail["validated_claim"],
+                        )
+                        for detail in item.get("support_details", [])
                     ),
                 )
                 for item in audit

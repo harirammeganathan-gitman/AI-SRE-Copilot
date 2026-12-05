@@ -65,6 +65,45 @@ def test_api_errors_use_backend_message_and_status() -> None:
         client.close()
 
 
+def test_request_validation_errors_include_field_issues() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        del request
+        return httpx.Response(
+            422,
+            json={
+                "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Request validation failed",
+                    "details": {
+                        "issues": [
+                            {
+                                "location": ["body", "incident_number"],
+                                "message": "String should match pattern",
+                                "type": "string_pattern_mismatch",
+                            }
+                        ]
+                    },
+                }
+            },
+        )
+
+    client = _client(
+        httpx.MockTransport(handle)
+    )
+    try:
+        with pytest.raises(
+            ApiClientError,
+            match=r"body\.incident_number: String should match pattern",
+        ) as error:
+            client.create_incident(
+                incident_number="INC-1001",
+                title="Database outage",
+            )
+        assert error.value.status_code == 422
+    finally:
+        client.close()
+
+
 def test_api_errors_include_rca_validation_detail() -> None:
     client = _client(
         httpx.MockTransport(
@@ -181,6 +220,46 @@ def test_incident_creation_and_listing_use_versioned_endpoints() -> None:
     assert listed == {"items": []}
     assert requests[0].url.path == "/api/v1/incidents"
     assert requests[1].url.path == "/api/v1/incidents"
+
+
+@pytest.mark.parametrize(
+    ("incident_number", "title", "expected_issue"),
+    [
+        (
+            "TEST_ET_ETEWQSDFGHGFDSA",
+            "Test incident",
+            "incident_number: String should match pattern",
+        ),
+        (
+            "INC-1002",
+            "x" * 301,
+            "title: String should have at most 300 characters",
+        ),
+    ],
+)
+def test_incident_creation_validates_request_schema_before_sending(
+    incident_number: str,
+    title: str,
+    expected_issue: str,
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(201, json={"incident_number": incident_number})
+
+    client = _client(httpx.MockTransport(handle))
+    try:
+        with pytest.raises(ApiClientError, match=expected_issue) as error:
+            client.create_incident(
+                incident_number=incident_number,
+                title=title,
+            )
+        assert error.value.status_code == 422
+    finally:
+        client.close()
+
+    assert requests == []
 
 
 def test_upload_and_report_history_are_incident_scoped() -> None:

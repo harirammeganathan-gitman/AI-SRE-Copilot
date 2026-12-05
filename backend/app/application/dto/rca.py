@@ -17,7 +17,10 @@ RootCauseCategory = Literal[
     "Deployment Failure",
     "Kubernetes Failure",
     "Security Failure",
+    "Resource Saturation",
 ]
+RootCauseSeverity = Literal["P1", "P2", "P3", "P4"]
+CanonicalEvidenceCategory = Literal["impact", "consequence"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +32,15 @@ class RootCauseCandidate:
     severity_suggestion: str
     recommendation_templates: tuple[str, ...]
     preventive_action_templates: tuple[str, ...]
+    recommended_severity: RootCauseSeverity | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CanonicalEvidenceCandidate:
+    category: CanonicalEvidenceCategory
+    canonical_claim: str
+    supporting_quote: str
+    source_id: str
 
 
 class RcaGeneratedEvidence(BaseModel):

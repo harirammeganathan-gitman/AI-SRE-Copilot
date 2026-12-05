@@ -3,6 +3,9 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+from pydantic import ValidationError
+
+from backend.app.interfaces.api.v1.schemas.incidents import IncidentCreateRequest
 
 
 class ApiClientError(Exception):
@@ -74,7 +77,22 @@ class ApiClient:
             body["service_name"] = service_name
         if environment:
             body["environment"] = environment
-        return self._request("POST", f"{self._api_prefix}/incidents", json=body)
+        try:
+            validated_request = IncidentCreateRequest.model_validate(body)
+        except ValidationError as exc:
+            issues = [
+                f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+                for error in exc.errors()[:5]
+            ]
+            raise ApiClientError(
+                f"Request validation failed: {'; '.join(issues)}",
+                status_code=422,
+            ) from exc
+        return self._request(
+            "POST",
+            f"{self._api_prefix}/incidents",
+            json=validated_request.model_dump(mode="json", exclude_none=True),
+        )
 
     def upload_log(
         self,
@@ -193,5 +211,19 @@ class ApiClient:
                         ]
                         if issues:
                             return f"{message} RCA response validation failed: {'; '.join(issues)}"
+                    request_issues = details.get("issues")
+                    if isinstance(request_issues, list):
+                        issues = []
+                        for issue in request_issues[:5]:
+                            if not isinstance(issue, dict):
+                                continue
+                            location = issue.get("location")
+                            issue_message = issue.get("message")
+                            if isinstance(location, list):
+                                location = ".".join(str(part) for part in location)
+                            if isinstance(location, str) and isinstance(issue_message, str):
+                                issues.append(f"{location}: {issue_message}")
+                        if issues:
+                            return f"{message}: {'; '.join(issues)}"
                 return message
         return f"AI SRE API returned HTTP {response.status_code}."

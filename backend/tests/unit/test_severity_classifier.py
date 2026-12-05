@@ -8,6 +8,7 @@ from backend.app.application.services.severity_classifier import SeverityClassif
     [
         ("Production Down", "P1"),
         ("Multiple Services Unavailable", "P1"),
+        ("Critical production outage", "P1"),
         (
             "ERROR Service unavailable\nERROR Request processing failed",
             "P2",

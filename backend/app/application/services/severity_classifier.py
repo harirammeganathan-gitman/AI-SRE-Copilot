@@ -6,7 +6,10 @@ Severity = Literal["P1", "P2", "P3", "P4", "unknown"]
 
 _P1_PATTERNS = (
     re.compile(r"\bproduction\s+(?:is\s+)?down\b", re.IGNORECASE),
-    re.compile(r"\b(?:critical|major)\s+(?:service\s+)?(?:outage|out)\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:critical|major)\s+(?:(?:production|service)\s+)?(?:outage|out)\b",
+        re.IGNORECASE,
+    ),
     re.compile(r"\bmultiple\s+services?\s+(?:are\s+)?unavailable\b", re.IGNORECASE),
     re.compile(r"\ball\s+services?\s+(?:are\s+)?unavailable\b", re.IGNORECASE),
     re.compile(r"\bcomplete\s+(?:service\s+)?outage\b", re.IGNORECASE),

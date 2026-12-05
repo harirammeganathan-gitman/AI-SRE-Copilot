@@ -131,6 +131,16 @@ async def handle_request_validation_error(
         {"location": list(error["loc"]), "message": error["msg"], "type": error["type"]}
         for error in exc.errors()
     ]
+    logger.warning(
+        "request_validation_failed",
+        extra={
+            "event_fields": {
+                "method": request.method,
+                "path": request.url.path,
+                "issues": issues,
+            }
+        },
+    )
     return _error_response(
         status_code=422,
         code="VALIDATION_ERROR",

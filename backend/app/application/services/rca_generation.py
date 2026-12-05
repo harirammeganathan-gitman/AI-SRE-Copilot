@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from backend.app.application.dto.rag import RagSearchResult, RetrievalQuery
 from backend.app.application.dto.rca import (
     APPROVED_ROOT_CAUSE_UNCERTAINTY,
+    CanonicalEvidenceCandidate,
     GenerateRcaCommand,
     RcaGeneratedContent,
     RcaGeneratedEvidence,
@@ -27,6 +28,9 @@ from backend.app.application.prompts.rca import (
     build_rca_user_prompt,
 )
 from backend.app.application.services.rca_action_generator import RcaActionGenerator
+from backend.app.application.services.rca_canonical_evidence_classifier import (
+    RcaCanonicalEvidenceClassifier,
+)
 from backend.app.application.services.rca_validator import RcaValidationError, RcaValidator
 from backend.app.application.services.root_cause_classifier import RootCauseClassifier
 from backend.app.application.services.severity_classifier import SeverityClassifier
@@ -36,6 +40,7 @@ from backend.app.domain.value_objects.rca_evidence import RcaEvidenceClaim
 from backend.app.domain.value_objects.rca_validation_audit import (
     RcaValidationAttempt,
     RcaValidationFailure,
+    RcaValidationSupport,
 )
 from backend.app.domain.value_objects.statuses import RcaReportStatus
 
@@ -80,6 +85,7 @@ class DefaultRcaGenerationService:
         self._action_generator = action_generator or RcaActionGenerator()
         self._validator = validator or RcaValidator(self._severity_classifier)
         self._root_cause_classifier = RootCauseClassifier()
+        self._canonical_evidence_classifier = RcaCanonicalEvidenceClassifier()
 
     async def generate(self, command: GenerateRcaCommand) -> RcaReport:
         question = (command.question or "").strip()
@@ -92,6 +98,10 @@ class DefaultRcaGenerationService:
                 document_ids=command.document_ids,
                 incident_id=command.incident_id,
             )
+        )
+        root_cause_candidates = self._root_cause_classifier.classify(retrieval.sources)
+        canonical_evidence_candidates = self._canonical_evidence_classifier.classify(
+            retrieval.sources
         )
         degraded = False
         validation_audit: tuple[RcaValidationAttempt, ...] = ()
@@ -106,13 +116,19 @@ class DefaultRcaGenerationService:
                 },
             )
             content = self._build_without_evidence()
-            self._validator.validate(content, retrieval)
+            self._validator.validate(
+                content,
+                retrieval,
+                root_cause_candidates=root_cause_candidates,
+            )
         else:
             try:
                 content, validation_audit = await self._generate_content(
                     command,
                     question,
                     retrieval,
+                    root_cause_candidates,
+                    canonical_evidence_candidates,
                 )
             except (ServiceUnavailableError, UpstreamTimeoutError) as exc:
                 content = self._build_degraded_content(retrieval)
@@ -120,6 +136,7 @@ class DefaultRcaGenerationService:
                     content,
                     retrieval,
                     require_completeness=False,
+                    root_cause_candidates=root_cause_candidates,
                 )
                 degraded = True
                 validation_audit = self._validation_audit_from_details(
@@ -167,6 +184,7 @@ class DefaultRcaGenerationService:
             consistency_score=self._validator.calculate_consistency_score(
                 content,
                 retrieval,
+                root_cause_candidates=root_cause_candidates,
             ),
             degraded=degraded,
             validation_audit=validation_audit,
@@ -199,11 +217,12 @@ class DefaultRcaGenerationService:
         command: GenerateRcaCommand,
         question: str,
         retrieval: RagSearchResult,
+        root_cause_candidates: tuple[RootCauseCandidate, ...],
+        canonical_evidence_candidates: tuple[CanonicalEvidenceCandidate, ...],
     ) -> tuple[RcaGeneratedContent, tuple[RcaValidationAttempt, ...]]:
         correction: str | None = None
         last_error: Exception | None = None
         validation_audit: list[RcaValidationAttempt] = []
-        root_cause_candidates = self._root_cause_classifier.classify(retrieval.sources)
         response_schema = self._build_response_schema(retrieval)
         for attempt in range(1, self._max_attempts + 1):
             raw_response: str | None = None
@@ -213,6 +232,7 @@ class DefaultRcaGenerationService:
                     retrieval,
                     correction=correction,
                     root_cause_candidates=root_cause_candidates,
+                    canonical_evidence_candidates=canonical_evidence_candidates,
                 )
                 async with asyncio.timeout(self._timeout_seconds):
                     raw_response = await self._chat_generator.generate_json(
@@ -239,10 +259,23 @@ class DefaultRcaGenerationService:
                     retrieval,
                     root_cause_candidates,
                 )
-                self._validator.validate(content, retrieval)
+                support_details = self._validator.validate(
+                    content,
+                    retrieval,
+                    root_cause_candidates=root_cause_candidates,
+                )
                 return (
                     self._remove_non_blocking_trigger_limitations(content),
-                    tuple(validation_audit),
+                    (
+                        *validation_audit,
+                        RcaValidationAttempt(
+                            attempt=attempt,
+                            generated_rca=raw_response,
+                            failed_rules=(),
+                            rejection_reason="",
+                            support_details=support_details,
+                        ),
+                    ),
                 )
             except (TimeoutError, UpstreamTimeoutError, ServiceUnavailableError) as exc:
                 last_error = exc
@@ -280,8 +313,9 @@ class DefaultRcaGenerationService:
                     "Your previous response failed JSON or citation validation, or failed "
                     f"RCA consistency validation: {exc}. Return a corrected response "
                     "matching the schema, "
-                    "quote evidence exactly from cited sources, and correct the causal "
-                    "classification and confidence contradictions."
+                    "cite exact source quotes except where a supplied verified canonical "
+                    "candidate supports the correctly categorized impact, consequence, or "
+                    "root cause, and correct causal classification and confidence conflicts."
                 )
                 event_fields = {
                     "incident_id": str(command.incident_id),
@@ -316,6 +350,11 @@ class DefaultRcaGenerationService:
                         generated_rca=raw_response,
                         failed_rules=failed_rules,
                         rejection_reason=str(exc),
+                        support_details=(
+                            exc.support_details
+                            if isinstance(exc, RcaValidationError)
+                            else ()
+                        ),
                     )
                 )
                 logger.warning(
@@ -373,6 +412,16 @@ class DefaultRcaGenerationService:
                 ],
                 "rejection_reason": item.rejection_reason,
                 "created_at": item.created_at.isoformat(),
+                "support_details": [
+                    {
+                        "category": detail.category,
+                        "support_type": detail.support_type,
+                        "source_id": detail.source_id,
+                        "source_quote": detail.source_quote,
+                        "validated_claim": detail.validated_claim,
+                    }
+                    for detail in item.support_details
+                ],
             }
             for item in attempts
         ]
@@ -395,6 +444,16 @@ class DefaultRcaGenerationService:
                 ),
                 rejection_reason=item["rejection_reason"],
                 created_at=datetime.fromisoformat(item["created_at"]),
+                support_details=tuple(
+                    RcaValidationSupport(
+                        category=detail["category"],
+                        support_type=detail["support_type"],
+                        source_id=detail["source_id"],
+                        source_quote=detail["source_quote"],
+                        validated_claim=detail["validated_claim"],
+                    )
+                    for detail in item.get("support_details", [])
+                ),
             )
             for item in value
         )
@@ -450,6 +509,15 @@ class DefaultRcaGenerationService:
                 *(claim.claim for claim in content.evidence),
             ]
         )
+        if severity == "unknown":
+            severity = (
+                self._validator.recommend_classifier_severity(
+                    content,
+                    retrieval,
+                    root_cause_candidates,
+                )
+                or severity
+            )
         return content.model_copy(
             update={
                 "severity": severity,

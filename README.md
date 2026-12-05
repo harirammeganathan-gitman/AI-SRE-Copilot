@@ -368,13 +368,18 @@ The benchmark suite is intended to evaluate evidence retrieval and RCA qualityâ€
 
 | Scenario | Expected failure class | Current benchmark status | Notes |
 | --- | --- | --- | --- |
-| Database pool exhaustion | Database failure | Not yet benchmarked | Add logs with explicit pool saturation evidence. |
-| `CrashLoopBackOff` | Kubernetes/workload failure | Not yet benchmarked | Measure cause-vs-symptom classification. |
-| `ImagePullBackOff` | Image retrieval/deployment failure | Observed; RCA degraded | Candidate matched, but a paraphrase failed lexical evidence-support validation. |
-| OOM / `OOMKilled` | Memory failure | Not yet benchmarked | Validate workload and impact citations. |
-| DNS failure | Network failure | Not yet benchmarked | Include resolver error and affected service evidence. |
-| Disk full | Storage failure | Not yet benchmarked | Include filesystem and write-failure context. |
-| Production outage | Service-impact classification | Not yet benchmarked | Test severity and impact grounding. |
+| Database pool exhaustion | Database failure | Deterministic outcome regression passes; end-to-end benchmark pending | Add retrieved production logs with explicit pool saturation evidence. |
+| `CrashLoopBackOff` | Kubernetes/workload failure | Classifier-backed P2, impact, and restart-consequence regressions pass; end-to-end benchmark pending | Also recognizes exit code 1 and missing environment-variable signals; validate against retrieved incidents. |
+| `ImagePullBackOff` | Image retrieval/deployment failure | Canonical outcome and classifier-backed P2 fallback regressions pass; end-to-end benchmark pending | Severity fallback is used only when deterministic classification is unknown and the cited root-cause candidate is verified against retrieved source text. |
+| Canonical impact/consequence outcomes | Service availability, degradation, and downstream failures | Deterministic mapping tests pass; end-to-end quality benchmark pending | Classifier-derived outcomes record support type, exact signal quote, source ID, and validated claim. |
+| OOM / `OOMKilled` | Memory failure | Deterministic outcome regression passes; end-to-end benchmark pending | Validate workload and impact citations against retrieved incidents. |
+| DNS failure | Network failure | Deterministic outcome and classifier-backed P2 fallback regressions pass; end-to-end benchmark pending | Include resolver error and affected service evidence. |
+| Disk full | Storage failure | Deterministic outcome and classifier-backed P2 fallback regressions pass; end-to-end benchmark pending | Include filesystem and transaction-log write-failure context. |
+| Certificate expired | Security failure | Classifier-backed P2, secure-connection impact, and API regressions pass; end-to-end benchmark pending | Only explicit certificate-expiration evidence infers `Expired SSL Certificate`; handshake/validation failures alone do not. |
+| CPU saturation | Resource saturation | Classifier-backed P2, degradation, and API regressions pass; end-to-end benchmark pending | CPU usage at 95%+, saturation, or throttling supports the cause; timeout/latency alone does not. |
+| Production outage | Service-impact classification | Partial deterministic P1 and canonical business-impact benchmark passes; real-corpus benchmark pending | The classifier intentionally leaves the root cause undetermined without causal evidence. |
+
+**v1.1.0 release recommendation: NO-GO for production release until these scenarios are evaluated against a fixed real-incident corpus, including citation quality, false-positive rates, and end-to-end latency.** Current results are deterministic and mocked regressions, not production quality certification.
 
 ### Benchmark result template
 

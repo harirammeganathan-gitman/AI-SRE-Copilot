@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from backend.app.domain.value_objects.rca_evidence import RcaEvidenceCategory
+from backend.app.domain.value_objects.rca_validation_audit import RcaValidationSupportType
 from backend.app.domain.value_objects.statuses import RcaReportStatus
 from backend.app.interfaces.api.schemas.common import ApiSchema
 from backend.app.interfaces.api.v1.schemas.rag import RagSource
@@ -32,12 +33,21 @@ class RcaValidationFailureResponse(ApiSchema):
     reason: str
 
 
+class RcaValidationSupportResponse(ApiSchema):
+    category: RcaEvidenceCategory
+    support_type: RcaValidationSupportType
+    source_id: str
+    source_quote: str
+    validated_claim: str
+
+
 class RcaValidationAttemptResponse(ApiSchema):
     attempt: int = Field(ge=1)
     generated_rca: str | None = None
     failed_rules: list[RcaValidationFailureResponse]
     rejection_reason: str
     created_at: datetime
+    support_details: list[RcaValidationSupportResponse] = Field(default_factory=list)
 
 
 class RcaReportResponse(ApiSchema):

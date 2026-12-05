@@ -15,6 +15,7 @@ from backend.app.interfaces.api.v1.schemas.rca import (
     RcaReportResponse,
     RcaValidationAttemptResponse,
     RcaValidationFailureResponse,
+    RcaValidationSupportResponse,
 )
 
 router = APIRouter(prefix="/incidents", tags=["rca"])
@@ -69,6 +70,16 @@ def _to_response(report: RcaReport) -> RcaReportResponse:
                 ],
                 rejection_reason=item.rejection_reason,
                 created_at=item.created_at,
+                support_details=[
+                    RcaValidationSupportResponse(
+                        category=detail.category,
+                        support_type=detail.support_type,
+                        source_id=detail.source_id,
+                        source_quote=detail.source_quote,
+                        validated_claim=detail.validated_claim,
+                    )
+                    for detail in item.support_details
+                ],
             )
             for item in report.validation_audit
         ],

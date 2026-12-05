@@ -11,7 +11,9 @@ from backend.tests.fakes import InMemoryIncidentRepository
 pytestmark = pytest.mark.anyio
 
 
-async def test_incident_create_and_list_use_stable_human_key() -> None:
+async def test_incident_create_and_list_use_stable_human_key(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     settings = Settings(
         _env_file=None,  # type: ignore[call-arg]
         environment="test",
@@ -36,6 +38,13 @@ async def test_incident_create_and_list_use_stable_human_key() -> None:
             },
         )
         listed = await client.get("/api/v1/incidents")
+        invalid = await client.post(
+            "/api/v1/incidents",
+            json={
+                "incident_number": "INC-1002!",
+                "title": "Invalid incident number",
+            },
+        )
         duplicate = await client.post(
             "/api/v1/incidents",
             json={
@@ -51,4 +60,11 @@ async def test_incident_create_and_list_use_stable_human_key() -> None:
     assert body["status"] == "open"
     assert listed.status_code == 200
     assert listed.json()["items"][0]["incident_id"] == body["incident_id"]
+    assert invalid.status_code == 422
+    issues = invalid.json()["error"]["details"]["issues"]
+    assert issues[0]["location"] == ["body", "incident_number"]
+    log_output = capsys.readouterr().err
+    assert "request_validation_failed" in log_output
+    assert '"issues": [{"location": ["body", "incident_number"]' in log_output
+    assert "INC-1002!" not in log_output
     assert duplicate.status_code == 409

@@ -41,7 +41,131 @@ class FakeRagService:
         return (await self.search(query)).sources
 
 
-async def test_rca_endpoint_calls_ollama_and_maps_generated_citations() -> None:
+@pytest.mark.parametrize(
+    (
+        "excerpt",
+        "root_cause",
+        "impact",
+        "impact_claim",
+        "consequence",
+        "generated_severity",
+        "include_severity_evidence",
+    ),
+    [
+        (
+            "DNS lookup failed. Hostname not resolved. Database connection failed. "
+            "Requests failed. Severity P2.",
+            "DNS Resolution Failure",
+            "Database connection failed",
+            "Database connection failed",
+            "Service unavailable",
+            "P2",
+            True,
+        ),
+        (
+            "No space left on device. Failed to write transaction log. "
+            "Requests failed. Severity P2.",
+            "Disk Capacity Exhaustion",
+            "Database unavailable",
+            "Database unavailable",
+            None,
+            "P2",
+            True,
+        ),
+        (
+            "Image not found in registry. ImagePullBackOff. Requests failed. Severity P2.",
+            "Container Image Unavailable in Registry",
+            "Deployment unavailable",
+            "Deployment unavailable",
+            "Deployment blocked",
+            "P2",
+            True,
+        ),
+        (
+            "CrashLoopBackOff. Requests failed. Severity P2.",
+            "Container Crash Loop",
+            "Application unavailable",
+            "Application unavailable",
+            "Service disruption",
+            "P2",
+            True,
+        ),
+        (
+            "OOMKilled. Requests failed. Severity P2.",
+            "Memory Exhaustion",
+            "Service degradation",
+            "Service degradation",
+            "Pod restart",
+            "P2",
+            True,
+        ),
+        (
+            "DNS lookup failed. Database connection failed.",
+            "DNS Resolution Failure",
+            "Database connection failed",
+            "Database connection failed",
+            None,
+            "unknown",
+            False,
+        ),
+        (
+            "No space left on device. Failed to write transaction log.",
+            "Disk Capacity Exhaustion",
+            "Database unavailable",
+            "Database unavailable",
+            None,
+            "unknown",
+            False,
+        ),
+        (
+            "Image not found in registry. Image pull failure.",
+            "Container Image Unavailable in Registry",
+            "Deployment unavailable",
+            "Deployment unavailable",
+            None,
+            "unknown",
+            False,
+        ),
+        (
+            "ERROR SSL certificate expired. ERROR TLS handshake failed. "
+            "ERROR Client connection rejected.",
+            "Expired SSL Certificate",
+            "Secure connections unavailable",
+            "Secure connections unavailable",
+            "Client connection rejected",
+            "unknown",
+            False,
+        ),
+        (
+            "CPU Usage 95%. Request timeout. High response latency.",
+            "CPU Resource Saturation",
+            "Service degradation",
+            "High response latency",
+            "User experience degradation",
+            "unknown",
+            False,
+        ),
+        (
+            "CrashLoopBackOff. Container exited with code 1. "
+            "Missing environment variable.",
+            "Container Crash Loop",
+            "Application unavailable",
+            "Container exited with code 1",
+            "Repeated container restart",
+            "unknown",
+            False,
+        ),
+    ],
+)
+async def test_rca_endpoint_validates_classifier_backed_canonical_outcomes(
+    excerpt: str,
+    root_cause: str,
+    impact: str,
+    impact_claim: str,
+    consequence: str | None,
+    generated_severity: str,
+    include_severity_evidence: bool,
+) -> None:
     incident_id = uuid4()
     source = EvidenceReference(
         evidence_id=uuid4(),
@@ -49,14 +173,51 @@ async def test_rca_endpoint_calls_ollama_and_maps_generated_citations() -> None:
         chunk_id=str(uuid4()),
         title="payments.log",
         source_uri=None,
-        excerpt=(
-            "Connection pool exhausted. Database connection timed out. "
-            "Service unavailable. Requests failed. Severity P2."
-        ),
+        excerpt=excerpt,
         source_file="payments.log",
         start_line=4,
         end_line=6,
     )
+    generated_evidence: list[dict[str, object]] = [
+        {
+            "category": "root_cause",
+            "claim": {
+                "Expired SSL Certificate": "SSL certificate expired",
+                "CPU Resource Saturation": "CPU Usage 95%",
+                "Container Crash Loop": "CrashLoopBackOff",
+            }.get(root_cause, root_cause),
+            "source_ids": [source.chunk_id],
+        },
+        {
+            "category": "impact",
+            "claim": impact_claim,
+            "source_ids": [source.chunk_id],
+        },
+    ]
+    if root_cause == "Expired SSL Certificate":
+        generated_evidence.append(
+            {
+                "category": "symptom",
+                "claim": "TLS handshake failed",
+                "source_ids": [source.chunk_id],
+            }
+        )
+    if consequence is not None:
+        generated_evidence.append(
+            {
+                "category": "consequence",
+                "claim": consequence,
+                "source_ids": [source.chunk_id],
+            }
+        )
+    if include_severity_evidence:
+        generated_evidence.append(
+            {
+                "category": "severity",
+                "claim": "Severity P2.",
+                "source_ids": [source.chunk_id],
+            }
+        )
     chat_requests: list[dict[str, object]] = []
 
     def handle_request(request: httpx.Request) -> httpx.Response:
@@ -72,36 +233,10 @@ async def test_rca_endpoint_calls_ollama_and_maps_generated_citations() -> None:
                     "role": "assistant",
                     "content": json.dumps(
                         {
-                            "severity": "P2",
-                            "root_cause": "The database connection pool was exhausted.",
-                            "evidence": [
-                                {
-                                    "category": "root_cause",
-                                    "claim": "Connection pool exhausted.",
-                                    "source_ids": [source.chunk_id],
-                                },
-                                {
-                                    "category": "symptom",
-                                    "claim": "Database connection timed out.",
-                                    "source_ids": [source.chunk_id],
-                                },
-                                {
-                                    "category": "impact",
-                                    "claim": "Service unavailable.",
-                                    "source_ids": [source.chunk_id],
-                                },
-                                {
-                                    "category": "consequence",
-                                    "claim": "Requests failed.",
-                                    "source_ids": [source.chunk_id],
-                                },
-                                {
-                                    "category": "severity",
-                                    "claim": "Severity P2.",
-                                    "source_ids": [source.chunk_id],
-                                }
-                            ],
-                            "impact": "The service was unavailable.",
+                            "severity": generated_severity,
+                            "root_cause": root_cause,
+                            "evidence": generated_evidence,
+                            "impact": impact,
                             "recommendations": ["Review pool saturation."],
                             "preventive_actions": ["Alert on pool exhaustion."],
                             "confidence_score": 0.82,
@@ -180,12 +315,59 @@ async def test_rca_endpoint_calls_ollama_and_maps_generated_citations() -> None:
     }
     assert body["incident_id"] == str(incident_id)
     assert body["severity"] == "P2"
+    assert body["root_cause"] == root_cause
+    assert body["impact"] == impact
     assert body["evidence"][0]["category"] == "root_cause"
     assert body["evidence"][0]["source_ids"] == [source.chunk_id]
     assert body["sources"][0]["chunk_id"] == source.chunk_id
     assert body["sources"][0]["start_line"] == 4
     assert body["consistency_score"] == 100
     assert body["degraded"] is False
+    assert len(body["validation_audit"]) == 1
+    support_types = {
+        detail["support_type"]
+        for detail in body["validation_audit"][0]["support_details"]
+    }
+    if generated_evidence[0]["claim"] == root_cause:
+        assert "canonical_root_cause" in support_types
+    else:
+        assert any(
+            detail["category"] == "root_cause"
+            and detail["support_type"] == "exact_quote"
+            for detail in body["validation_audit"][0]["support_details"]
+        )
+    expected_actions = {
+        "Expired SSL Certificate": (
+            "Check the expired SSL certificate and renew it with the approved issuer.",
+            "Monitor certificate expiration and alert before renewal is due.",
+        ),
+        "CPU Resource Saturation": (
+            "Inspect CPU-intensive workloads and investigate their hot paths.",
+            "Monitor CPU utilization and throttling by workload.",
+        ),
+        "Container Crash Loop": (
+            "Inspect previous container logs, exit codes, and termination reasons.",
+            "Alert on repeated restarts and CrashLoopBackOff status.",
+        ),
+    }.get(root_cause)
+    if expected_actions is not None:
+        assert body["recommendations"][0] == expected_actions[0]
+        assert body["preventive_actions"][0] == expected_actions[1]
+    if root_cause == "Expired SSL Certificate":
+        assert any(
+            evidence["category"] == "symptom"
+            and evidence["claim"] == "TLS handshake failed"
+            for evidence in body["evidence"]
+        )
+    if consequence is not None and consequence not in excerpt:
+        assert "canonical_consequence" in support_types
+    if impact not in excerpt:
+        assert "canonical_impact" in support_types
+    for detail in body["validation_audit"][0]["support_details"]:
+        if detail["support_type"].startswith("canonical_"):
+            assert detail["source_id"] == source.chunk_id
+            assert detail["source_quote"] in source.excerpt
+            assert detail["validated_claim"]
     assert len(chat_requests) == 1
     assert isinstance(chat_requests[0]["format"], dict)
     assert chat_requests[0]["stream"] is False

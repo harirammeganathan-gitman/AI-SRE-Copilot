@@ -67,6 +67,54 @@ def _source(excerpt: str) -> EvidenceReference:
             "CrashLoopBackOff",
         ),
         (
+            "Container exited with code 1",
+            "Kubernetes Failure",
+            "Container Crash Loop",
+            "Container exited with code 1",
+        ),
+        (
+            "Missing environment variable: DATABASE_URL",
+            "Kubernetes Failure",
+            "Container Crash Loop",
+            "Missing environment variable",
+        ),
+        (
+            "ERROR SSL certificate expired",
+            "Security Failure",
+            "Expired SSL Certificate",
+            "SSL certificate expired",
+        ),
+        (
+            "Certificate expired",
+            "Security Failure",
+            "Expired SSL Certificate",
+            "Certificate expired",
+        ),
+        (
+            "x509 certificate expired",
+            "Security Failure",
+            "Expired SSL Certificate",
+            "x509 certificate expired",
+        ),
+        (
+            "CPU Usage 95%",
+            "Resource Saturation",
+            "CPU Resource Saturation",
+            "CPU Usage 95%",
+        ),
+        (
+            "CPU Usage 100%",
+            "Resource Saturation",
+            "CPU Resource Saturation",
+            "CPU Usage 100%",
+        ),
+        (
+            "CPU throttling detected",
+            "Resource Saturation",
+            "CPU Resource Saturation",
+            "CPU throttling",
+        ),
+        (
             "ERROR connection pool exhausted",
             "Database Failure",
             "Database Connection Pool Exhaustion",
@@ -111,3 +159,48 @@ def test_does_not_infer_a_root_cause_from_generic_health_warnings() -> None:
     )
 
     assert candidates == ()
+
+
+@pytest.mark.parametrize(
+    ("excerpt", "root_cause"),
+    [
+        ("No space left on device", "Disk Capacity Exhaustion"),
+        ("OOMKilled", "Memory Exhaustion"),
+        ("DNS lookup failed", "DNS Resolution Failure"),
+        (
+            "Image not found in registry",
+            "Container Image Unavailable in Registry",
+        ),
+        ("ImagePullBackOff", "Container Image Retrieval Failure"),
+        ("SSL certificate expired", "Expired SSL Certificate"),
+        ("Certificate expired", "Expired SSL Certificate"),
+        ("CPU Usage 95%", "CPU Resource Saturation"),
+        ("CPU throttling", "CPU Resource Saturation"),
+        ("CrashLoopBackOff", "Container Crash Loop"),
+        ("Container exited with code 1", "Container Crash Loop"),
+        ("Missing environment variable", "Container Crash Loop"),
+    ],
+)
+def test_classifies_structured_p2_recommendation(
+    excerpt: str,
+    root_cause: str,
+) -> None:
+    candidates = RootCauseClassifier().classify([_source(excerpt)])
+
+    assert len(candidates) == 1
+    assert candidates[0].root_cause == root_cause
+    assert candidates[0].recommended_severity == "P2"
+
+
+@pytest.mark.parametrize(
+    "excerpt",
+    [
+        "TLS handshake failed. Client connection rejected.",
+        "Certificate validation failed.",
+        "Request timeout. High response latency.",
+    ],
+)
+def test_does_not_infer_specific_root_cause_without_cause_evidence(
+    excerpt: str,
+) -> None:
+    assert RootCauseClassifier().classify([_source(excerpt)]) == ()

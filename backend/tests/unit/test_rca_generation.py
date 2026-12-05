@@ -274,8 +274,159 @@ async def test_rca_generation_supplies_classified_candidates_to_prompt() -> None
     assert candidate["severity_suggestion"]
     assert candidate["recommendation_templates"]
     assert candidate["preventive_action_templates"]
+    assert request["canonical_evidence_candidates"] == [
+        {
+            "category": "impact",
+            "canonical_claim": "Service degradation",
+            "supporting_quote": "Connection pool exhausted",
+            "source_id": source.chunk_id,
+        }
+    ]
     assert report.recommendations == tuple(candidate["recommendation_templates"])
     assert report.preventive_actions == tuple(candidate["preventive_action_templates"])
+
+
+@pytest.mark.parametrize(
+    (
+        "excerpt",
+        "root_cause",
+        "root_cause_quote",
+        "impact",
+        "impact_quote",
+        "consequence",
+        "consequence_quote",
+    ),
+    [
+        (
+            "DNS lookup failed. Database connection failed.",
+            "DNS Resolution Failure",
+            "DNS lookup failed",
+            "Database connection failed",
+            "Database connection failed",
+            None,
+            None,
+        ),
+        (
+            "No space left on device. Failed to write transaction log.",
+            "Disk Capacity Exhaustion",
+            "No space left on device",
+            "Database unavailable",
+            "Failed to write transaction log",
+            None,
+            None,
+        ),
+        (
+            "Image not found in registry. Image pull failure.",
+            "Container Image Unavailable in Registry",
+            "Image not found in registry",
+            "Deployment unavailable",
+            "Image pull failure",
+            None,
+            None,
+        ),
+    ],
+)
+@pytest.mark.anyio
+async def test_rca_generation_infers_severity_from_verified_root_cause(
+    excerpt: str,
+    root_cause: str,
+    root_cause_quote: str,
+    impact: str,
+    impact_quote: str,
+    consequence: str | None,
+    consequence_quote: str | None,
+) -> None:
+    source = replace(_source("incident.log"), excerpt=excerpt)
+    evidence = [
+        {
+            "category": "root_cause",
+            "claim": root_cause_quote,
+            "source_ids": [source.chunk_id],
+        },
+        {
+            "category": "impact",
+            "claim": impact_quote,
+            "source_ids": [source.chunk_id],
+        },
+    ]
+    if consequence is not None and consequence_quote is not None:
+        evidence.append(
+            {
+                "category": "consequence",
+                "claim": consequence_quote,
+                "source_ids": [source.chunk_id],
+            }
+        )
+    response = {
+        "severity": "unknown",
+        "root_cause": root_cause,
+        "evidence": evidence,
+        "impact": impact,
+        "recommendations": [],
+        "preventive_actions": [],
+        "confidence_score": 0.9,
+        "limitations": [],
+    }
+
+    report = await _service(
+        FakeRagService([source]),
+        FakeChatGenerator([json.dumps(response)]),
+        max_attempts=1,
+    ).generate(GenerateRcaCommand(incident_id=uuid4(), question="Why did it fail?"))
+
+    assert report.root_cause == root_cause
+    assert report.severity == "P2"
+    assert report.degraded is False
+    assert report.validation_audit[0].failed_rules == ()
+
+
+@pytest.mark.anyio
+async def test_rca_generation_accepts_classifier_canonical_root_cause() -> None:
+    source = replace(
+        _source("docker_image_pull_failure.log"),
+        excerpt="Image not found in registry. Service unavailable. Severity P2.",
+    )
+    response = {
+        "severity": "P2",
+        "root_cause": "Container Image Unavailable",
+        "evidence": [
+            {
+                "category": "root_cause",
+                "claim": "Image not found in registry",
+                "source_ids": [source.chunk_id],
+            },
+            {
+                "category": "impact",
+                "claim": "Service unavailable.",
+                "source_ids": [source.chunk_id],
+            },
+            {
+                "category": "severity",
+                "claim": "Severity P2.",
+                "source_ids": [source.chunk_id],
+            },
+        ],
+        "impact": "Service unavailable.",
+        "recommendations": [],
+        "preventive_actions": [],
+        "confidence_score": 0.9,
+        "limitations": [],
+    }
+    chat = FakeChatGenerator([json.dumps(response)])
+
+    report = await _service(FakeRagService([source]), chat, max_attempts=1).generate(
+        GenerateRcaCommand(incident_id=uuid4(), question="Why did production fail?")
+    )
+
+    assert report.root_cause == "Container Image Unavailable"
+    assert report.degraded is False
+    assert len(report.validation_audit) == 1
+    assert report.validation_audit[0].failed_rules == ()
+    assert any(
+        support.support_type == "canonical_root_cause"
+        for support in report.validation_audit[0].support_details
+    )
+    assert report.consistency_score == 100
 
 
 def test_generated_evidence_deduplicates_source_ids() -> None:

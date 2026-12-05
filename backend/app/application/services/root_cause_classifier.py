@@ -2,7 +2,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from backend.app.application.dto.rca import RootCauseCandidate, RootCauseCategory
+from backend.app.application.dto.rca import RootCauseCandidate, RootCauseCategory, RootCauseSeverity
 from backend.app.domain.value_objects.evidence import EvidenceReference
 
 
@@ -14,6 +14,7 @@ class _RootCausePattern:
     severity_suggestion: str
     recommendation_templates: tuple[str, ...]
     preventive_action_templates: tuple[str, ...]
+    recommended_severity: RootCauseSeverity | None = None
 
 
 _PATTERNS = (
@@ -80,6 +81,7 @@ _PATTERNS = (
             "Monitor filesystem and volume utilization with early-warning alerts.",
             "Set retention and capacity policies for logs, temporary files, and backups.",
         ),
+        recommended_severity="P2",
     ),
     _RootCausePattern(
         "Memory Failure",
@@ -98,6 +100,7 @@ _PATTERNS = (
             "Monitor workload memory and alert before configured limits are reached.",
             "Load-test memory use and validate resource requests and limits.",
         ),
+        recommended_severity="P2",
     ),
     _RootCausePattern(
         "Network Failure",
@@ -117,6 +120,7 @@ _PATTERNS = (
             "Monitor DNS lookup success and latency for critical service names.",
             "Test DNS resolution from workload networks before deployment.",
         ),
+        recommended_severity="P2",
     ),
     _RootCausePattern(
         "Deployment Failure",
@@ -135,6 +139,7 @@ _PATTERNS = (
             "Validate image existence and digest before deployment rollout.",
             "Add a pre-deployment registry pull check for release images.",
         ),
+        recommended_severity="P2",
     ),
     _RootCausePattern(
         "Kubernetes Failure",
@@ -153,11 +158,16 @@ _PATTERNS = (
             "Validate registry credentials and pull access in deployment checks.",
             "Alert on ErrImagePull and ImagePullBackOff before rollout stalls.",
         ),
+        recommended_severity="P2",
     ),
     _RootCausePattern(
         "Kubernetes Failure",
         "Container Crash Loop",
-        re.compile(r"\bCrashLoopBackOff\b", re.IGNORECASE),
+        re.compile(
+            r"\bCrashLoopBackOff\b|\bcontainer exited with code 1\b|"
+            r"\bmissing (?:a )?(?:required )?environment variable\b",
+            re.IGNORECASE,
+        ),
         "P2 if a production workload is unavailable; confirm affected scope.",
         (
             "Inspect previous container logs, exit codes, and termination reasons.",
@@ -167,6 +177,50 @@ _PATTERNS = (
             "Alert on repeated restarts and CrashLoopBackOff status.",
             "Test deployment smoke checks and validate probe behavior before rollout.",
         ),
+        recommended_severity="P2",
+    ),
+    _RootCausePattern(
+        "Security Failure",
+        "Expired SSL Certificate",
+        re.compile(
+            r"\bSSL certificate expired\b|\bTLS certificate expired\b|"
+            r"\bx509 certificate expired\b|\bcertificate expired\b",
+            re.IGNORECASE,
+        ),
+        "P2 when certificate expiration is rejecting client connections.",
+        (
+            "Check the expired SSL certificate and renew it with the approved issuer.",
+            "Check deployment of the renewed certificate on every endpoint.",
+            "Validate the certificate chain from affected client networks.",
+        ),
+        (
+            "Monitor certificate expiration and alert before renewal is due.",
+            "Configure automated certificate renewal and verify successful deployment.",
+            "Alert on certificate validation failures and nearing expiration.",
+        ),
+        recommended_severity="P2",
+    ),
+    _RootCausePattern(
+        "Resource Saturation",
+        "CPU Resource Saturation",
+        re.compile(
+            r"\bCPU\s+usage\s+(?:9[5-9]|100)(?:\.0+)?\s*%|"
+            r"\bCPU\s+(?:throttling|saturation)\b|"
+            r"\bCPU\s+(?:is\s+)?saturated\b",
+            re.IGNORECASE,
+        ),
+        "P2 when sustained CPU saturation is affecting request processing.",
+        (
+            "Inspect CPU-intensive workloads and investigate their hot paths.",
+            "Review scaling behavior and CPU requests and limits against observed use.",
+            "Review traffic spikes and correlate them with CPU saturation.",
+        ),
+        (
+            "Monitor CPU utilization and throttling by workload.",
+            "Alert when sustained CPU usage approaches allocated capacity.",
+            "Review capacity plans against peak traffic and service-level targets.",
+        ),
+        recommended_severity="P2",
     ),
     _RootCausePattern(
         "Security Failure",
@@ -214,6 +268,7 @@ class RootCauseClassifier:
                         severity_suggestion=pattern.severity_suggestion,
                         recommendation_templates=pattern.recommendation_templates,
                         preventive_action_templates=pattern.preventive_action_templates,
+                        recommended_severity=pattern.recommended_severity,
                     )
                 )
         return tuple(candidates)
