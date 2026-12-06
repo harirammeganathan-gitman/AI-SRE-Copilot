@@ -443,13 +443,24 @@ scenario. The [RCA benchmark report](docs/RCA_Benchmark.md) is the authoritative
 scenario matrix and result summary; its regression results are not a production
 quality claim.
 
-### Benchmark result template
+### Fixture Benchmark Results
 
-| Scenario | Expected root cause | Retrieval hit@k | Citation validity | Validator outcome | Confidence | End-to-end latency |
-| --- | --- | ---: | --- | --- | ---: | ---: |
-| Example scenario | Expected finding | TBD | TBD | TBD | TBD | TBD |
+| Scenario | Fixture status | Real-corpus evaluation |
+| --- | --- | --- |
+| Database Pool Exhaustion | PASS | PENDING |
+| DNS Failure | PASS | PENDING |
+| Docker Image Pull Failure | PASS | PENDING |
+| Disk Full | PASS | PENDING |
+| OOM Failure | PASS | PENDING |
+| Insufficient Evidence | PASS | PENDING |
+| CPU Saturation | PARTIAL PASS | PENDING |
+| Certificate Expired | PARTIAL PASS | PENDING |
+| CrashLoopBackOff | PARTIAL PASS | PENDING |
+| Production Outage | PARTIAL PASS | PENDING |
 
-Use multiple runs and a fixed evidence corpus before publishing aggregate quality or latency claims.
+Results reflect fixture-based benchmark scenarios and are not real-world
+accuracy measurements. See the [RCA Benchmark report](docs/RCA_Benchmark.md)
+for scenario notes and outstanding evaluation gaps.
 
 ---
 

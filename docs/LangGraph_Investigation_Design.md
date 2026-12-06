@@ -134,15 +134,22 @@ flowchart TD
     SUP -->|analyze evidence| LOG[Log Analysis Agent]
     LOG --> SUP
     SUP -->|generate draft| RCA[RCA Agent]
-    RCA --> SUP
-    SUP -->|validate draft| VAL[Validator Agent]
+    RCA -->|evidence available| DRAFT[Structured RCA draft]
+    RCA -->|no evidence| CONSERVATIVE[Conservative no-evidence RCA]
+    DRAFT --> SUP
+    CONSERVATIVE --> SUP
+    SUP -->|validate result| VAL[Validator Agent]
     VAL --> SUP
-    SUP -->|valid| FINAL[Existing report finalization and audit persistence]
-    SUP -->|retry and attempts remain| RCA
-    SUP -->|no evidence or retries exhausted| FALLBACK[Existing conservative / degraded fallback]
+    SUP -->|validation passed| FINAL[Existing report finalization and audit persistence]
+    SUP -->|validation rejected; attempts remain| RCA
+    SUP -->|validation retries exhausted| FALLBACK[Deterministic degraded fallback RCA]
     FALLBACK --> SUP
     FINAL --> END([END])
 ```
+
+The no-evidence result and deterministic degraded fallback are distinct
+outputs of the existing RCA Agent node. Both proceed through the Validator;
+only exhausted validation retries select the degraded fallback.
 
 The Supervisor implements conditional edges using explicit state values. The
 graph must cap attempts using the same configured retry limit as the existing
@@ -168,19 +175,33 @@ sequenceDiagram
     RAG-->>Graph: Evidence sources and context
     Graph->>Classifier: Classify retrieved evidence
     Classifier-->>Graph: Root-cause and canonical candidates
-    Graph->>LLM: Generate structured RCA draft
-    LLM-->>Graph: Draft
-    Graph->>Validator: Validate draft against retrieved sources
-    alt Validation accepted
-        Validator-->>Graph: Support details
+    alt Evidence available
+        Graph->>LLM: Generate structured RCA draft
+        LLM-->>Graph: Draft
+        Graph->>Validator: Validate draft against retrieved sources
+        alt Validation accepted
+            Validator-->>Graph: Support details
+            Graph->>Graph: Supervisor finalizes report
+            Graph->>PG: Persist report and existing validation audit
+        else Validation rejected and retries remain
+            Validator-->>Graph: Failure category, rule, and correction
+            Graph->>LLM: Retry within configured attempt limit
+            LLM-->>Graph: Corrected draft
+            Graph->>Validator: Revalidate corrected draft
+        else Validation retries exhausted
+            Validator-->>Graph: Rejection at configured attempt limit
+            Graph->>Graph: Build deterministic degraded fallback RCA
+            Graph->>Validator: Validate fallback with existing rules
+            Validator-->>Graph: Fallback validation result
+            Graph->>Graph: Supervisor finalizes report
+            Graph->>PG: Persist report and audit
+        end
+    else No evidence
+        Graph->>Graph: Build conservative no-evidence RCA
+        Graph->>Validator: Validate conservative result
+        Validator-->>Graph: Conservative result passed
+        Graph->>Graph: Supervisor finalizes report
         Graph->>PG: Persist report and existing validation audit
-    else Validation rejected and retries remain
-        Validator-->>Graph: Failure category, rule, and correction
-        Graph->>LLM: Retry within configured attempt limit
-    else No evidence or retry limit reached
-        Graph->>Graph: Use existing conservative/degraded fallback
-        Graph->>Validator: Validate fallback with existing rules
-        Graph->>PG: Persist report and audit
     end
     Graph-->>API: RCA, agent_trace, validation_result
     API-->>User: JSON response for reviewer inspection

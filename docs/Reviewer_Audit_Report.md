@@ -1,14 +1,16 @@
-# Historical Reviewer Experience Audit
+# HISTORICAL AUDIT — Superseded
 
 **Audit date:** 2026-12-06  
 **Project context:** `v1.1.0-rc.1` portfolio release candidate with an opt-in
 v1.2.0 LangGraph prototype  
 **Recommendation:** **ADDITIONAL POLISH RECOMMENDED**
 
-> **Historical snapshot:** This report records the repository state before the
-> automated screenshot capture. Its missing-image findings and readiness
-> scores are not current. See the [Screenshot Coverage
-> Report](Screenshot_Coverage_Report.md) for the latest verified inventory.
+> **HISTORICAL AUDIT — SUPERSEDED BY
+> [Screenshot_Coverage_Report.md](Screenshot_Coverage_Report.md).** This report
+> records the repository state before automated screenshot capture. Its
+> “3 of 15 screenshots” finding, missing-image list, readiness scores, and
+> recommendation do not describe the current repository. Use the linked
+> coverage report for current screenshot status.
 
 **Follow-up:** The sample-log gap noted in this audit was addressed by adding
 [Demo_Dataset.md](./Demo_Dataset.md) and four files under `datasets/samples/`.

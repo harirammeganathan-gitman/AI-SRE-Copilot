@@ -35,6 +35,25 @@
 - Semantic retrieval using embeddings and ChromaDB.
 - Versioned RCA report and validation-audit persistence in PostgreSQL.
 - Report history and a Streamlit investigation workflow backed by FastAPI.
+- An opt-in LangGraph investigation prototype that reuses the existing RCA
+  engine and is exposed through `POST /api/v1/investigate-agentic`.
+
+## Implemented LangGraph Investigation Prototype
+
+The current prototype coordinates five bounded workflow roles:
+
+- **Supervisor Agent:** routes the investigation and enforces bounded retries.
+- **Retriever Agent:** retrieves incident-scoped evidence through the existing
+  RAG service.
+- **Analyzer Agent:** invokes the existing root-cause and canonical evidence
+  classifiers.
+- **RCA Agent:** reuses the existing structured RCA generation and fallback
+  logic.
+- **Validator Agent:** invokes the existing RCA validator and audit path.
+
+This is a prototype implementation, not a production-ready multi-agent
+system. The RCA generation stage is the only stage that calls the chat model;
+real-corpus and production validation remain pending.
 
 ## Major Capabilities
 
@@ -78,9 +97,9 @@ See [Known Limitations](Known_Limitations.md) for the full list.
 ## Future Roadmap
 
 The roadmap includes benchmark expansion and real-corpus metrics before stable
-v1.1.0, planned LangGraph investigation roles in v1.2.0, and incident
-classification, severity prediction, and feedback loops in v1.3.0. See
-[Roadmap](Roadmap.md).
+v1.1.0, the implemented LangGraph investigation prototype in v1.2.0, and
+incident classification, severity prediction, and feedback loops in v1.3.0.
+See [Roadmap](Roadmap.md).
 
 ## Architecture
 
