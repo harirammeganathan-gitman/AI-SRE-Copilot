@@ -1,0 +1,74 @@
+# Agentic Investigation Demo
+
+## What Is Agentic Investigation?
+
+Agentic Investigation is an opt-in workflow that coordinates the existing
+incident RCA pipeline through a LangGraph `StateGraph`. Instead of invoking a
+single RCA use case directly, the workflow makes retrieval, analysis,
+generation, and validation handoffs explicit and returns a readable trace.
+
+This is a training prototype, not a set of independent autonomous AI agents.
+The Supervisor and specialist stages are deterministic application code. The
+existing RCA generation stage is the only stage that calls the configured
+Ollama chat model. The RCA engine remains authoritative.
+
+## How LangGraph Is Used
+
+LangGraph holds a typed `InvestigationState` for one run and transitions it
+through bounded nodes. The Supervisor chooses the next node from the current
+stage and attempt count. A validator rejection can return to generation while
+attempts remain; after the limit, the existing degraded fallback is used and
+validated. Empty evidence follows the existing conservative result path.
+
+The state includes the incident and question, retrieved chunks, detected
+patterns, RCA sections, validation outcome, and an append-only `agent_trace`.
+It is in-memory only; the graph adds no checkpoint store or persistence
+schema.
+
+## Agent Responsibilities
+
+| Agent | Responsibilities | Inputs | Outputs / handoff |
+|---|---|---|---|
+| **Supervisor Agent** | Initialize and coordinate the investigation; enforce valid, bounded transitions; choose retry, fallback, or finalization. | Current stage, handoff, attempt count, and result state. | Next handoff and a human-readable trace entry. |
+| **Retriever Agent** | Search incident-scoped knowledge using the existing RAG service. | Incident ID and investigation question. | Retrieved chunks and retrieval context for the Analyzer. |
+| **Analyzer Agent** | Run existing root-cause and canonical evidence classifiers against retrieved evidence. | Retrieved sources and context. | Candidate root causes, impact/consequence candidates, and detected patterns. Candidates remain hypotheses until validated. |
+| **RCA Agent** | Reuse the existing prompt, Ollama client, structured parsing, severity/action enrichment, and conservative fallback. | Question, retrieved evidence, classifier candidates, and optional validation correction. | Structured RCA draft, or the existing no-evidence/degraded result. |
+| **Validator Agent** | Call the existing RCA validator and record support or rejection details. | Draft, retrieved sources, and classifier candidates. | Validation support and audit attempt; accepted reports proceed to finalization, rejected drafts return to the Supervisor. |
+
+Finalization is a graph node that saves the report through the existing report
+repository. It is not an additional agent.
+
+## Example Agent Trace
+
+```text
+Supervisor started
+Retriever found 5 chunks
+Analyzer detected DNS Resolution Failure
+RCA Agent generated a draft
+Validator passed
+Supervisor finalized the investigation
+```
+
+Actual trace entries depend on retrieved evidence and may also describe
+validation retries, no-evidence results, or degraded fallback.
+
+## API Demonstration
+
+The opt-in endpoint is `POST /api/v1/investigate-agentic`. It accepts
+`incident_id` and `question`; the response contains `rca`, `agent_trace`, and
+`validation_result`. In Streamlit, open **Incident Investigation**, select
+**Agentic Investigation**, and run the investigation. The UI displays the
+agent trace and investigation details from that response. See the
+[Reviewer Walkthrough](Reviewer_Walkthrough.md).
+
+## Scope and Limitations
+
+- The graph reuses existing RCA generation, retrieval, classifiers, validator,
+  audit objects, and persistence; it does not replace them.
+- The trace is an orchestration aid, not model chain-of-thought and not a
+  durable audit record.
+- Only the generation stage calls an LLM; this is not multi-model
+  collaboration.
+- The graph is exercised with deterministic tests. Real-corpus accuracy,
+  agentic workflow latency, and production deployment are not certified.
+- RCA findings and recommendations remain advisory and require human review.

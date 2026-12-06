@@ -9,6 +9,7 @@ from backend.app.application.dto.document import (
     DocumentIngestionResult,
 )
 from backend.app.application.dto.incident import CreateIncidentCommand
+from backend.app.application.dto.investigation import AgenticInvestigationResult
 from backend.app.application.dto.rag import RagSearchResult, RetrievalQuery
 from backend.app.application.dto.rca import GenerateRcaCommand
 from backend.app.domain.entities.document import DocumentChunk
@@ -61,6 +62,13 @@ class RagService(Protocol):
 
 class RcaService(Protocol):
     async def generate(self, command: GenerateRcaCommand) -> RcaReport: ...
+
+
+class AgenticInvestigationRunner(Protocol):
+    async def investigate(
+        self,
+        command: GenerateRcaCommand,
+    ) -> AgenticInvestigationResult: ...
 
 
 class RcaReportQueryService(Protocol):

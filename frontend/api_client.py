@@ -133,6 +133,14 @@ class ApiClient:
             timeout=httpx.Timeout(self._rca_request_timeout_seconds, connect=5),
         )
 
+    def investigate_agentic(self, *, incident_id: str, question: str) -> dict[str, Any]:
+        return self._request(
+            "POST",
+            f"{self._api_prefix}/investigate-agentic",
+            json={"incident_id": incident_id, "question": question},
+            timeout=httpx.Timeout(self._rca_request_timeout_seconds, connect=5),
+        )
+
     def list_rca_reports(
         self,
         *,

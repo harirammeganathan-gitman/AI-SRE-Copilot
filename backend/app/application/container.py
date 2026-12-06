@@ -2,6 +2,7 @@ import logging
 from dataclasses import dataclass
 
 from backend.app.application.ports.services import (
+    AgenticInvestigationRunner,
     DashboardService,
     DocumentIngestionService,
     DocumentRepositoryHealth,
@@ -20,6 +21,7 @@ class ServiceContainer:
     document_ingestion: DocumentIngestionService | None = None
     rag: RagService | None = None
     rca: RcaService | None = None
+    agentic_investigation: AgenticInvestigationRunner | None = None
     rca_report_query: RcaReportQueryService | None = None
     dashboard: DashboardService | None = None
     incidents: IncidentService | None = None

@@ -1,7 +1,13 @@
 import streamlit as st
 
 from frontend.api_client import ApiClientError
-from frontend.ui import get_api_client, render_rca_report, render_sources, show_api_error
+from frontend.ui import (
+    get_api_client,
+    render_agentic_investigation,
+    render_rca_report,
+    render_sources,
+    show_api_error,
+)
 
 
 def render() -> None:
@@ -33,6 +39,12 @@ def render() -> None:
         ),
         key="investigation_incident_id",
     )
+    mode = st.radio(
+        "Investigation Mode",
+        ("Standard RCA", "Agentic Investigation"),
+        horizontal=True,
+        key="investigation_mode",
+    )
     question = st.text_area(
         "Investigation question",
         key="investigation_question",
@@ -43,7 +55,12 @@ def render() -> None:
     with search_col:
         search_clicked = st.button("Search knowledge base", use_container_width=True)
     with rca_col:
-        rca_clicked = st.button("Generate RCA", type="primary", use_container_width=True)
+        run_label = (
+            "Run Agentic Investigation"
+            if mode == "Agentic Investigation"
+            else "Generate RCA"
+        )
+        rca_clicked = st.button(run_label, type="primary", use_container_width=True)
 
     if search_clicked:
         if len(question.strip()) < 3:
@@ -65,17 +82,35 @@ def render() -> None:
             st.warning("Enter an investigation question with at least three characters.")
         else:
             try:
-                with st.spinner(
-                    "Retrieving evidence and generating RCA with Ollama. "
-                    "This may take several minutes..."
-                ):
-                    report = api.generate_rca(
-                        incident_id=incident_id,
-                        question=question.strip(),
+                if mode == "Agentic Investigation":
+                    with st.spinner(
+                        "Running the agentic investigation workflow. "
+                        "This may take several minutes..."
+                    ):
+                        result = api.investigate_agentic(
+                            incident_id=incident_id,
+                            question=question.strip(),
+                        )
+                    st.session_state["last_agentic_result"] = result
+                    st.session_state["last_agentic_incident_id"] = incident_id
+                    st.success(
+                        "Agentic investigation completed. The RCA is also available "
+                        "on the RCA Reports page."
                     )
-                st.session_state["last_rca_report"] = report
-                st.session_state["last_rca_incident_id"] = incident_id
-                st.success("RCA report generated. It is also available on the RCA Reports page.")
+                else:
+                    with st.spinner(
+                        "Retrieving evidence and generating RCA with Ollama. "
+                        "This may take several minutes..."
+                    ):
+                        report = api.generate_rca(
+                            incident_id=incident_id,
+                            question=question.strip(),
+                        )
+                    st.session_state["last_rca_report"] = report
+                    st.session_state["last_rca_incident_id"] = incident_id
+                    st.success(
+                        "RCA report generated. It is also available on the RCA Reports page."
+                    )
             except ApiClientError as error:
                 show_api_error(error)
 
@@ -86,7 +121,16 @@ def render() -> None:
             st.text(rag_result.get("context") or "No relevant context found.")
             render_sources(rag_result.get("sources", []))
 
-    saved_report = st.session_state.get("last_rca_report")
-    if saved_report and st.session_state.get("last_rca_incident_id") == incident_id:
-        st.divider()
-        render_rca_report(saved_report)
+    if mode == "Standard RCA":
+        saved_report = st.session_state.get("last_rca_report")
+        if saved_report and st.session_state.get("last_rca_incident_id") == incident_id:
+            st.divider()
+            render_rca_report(saved_report)
+    else:
+        saved_result = st.session_state.get("last_agentic_result")
+        if (
+            saved_result
+            and st.session_state.get("last_agentic_incident_id") == incident_id
+        ):
+            st.divider()
+            render_agentic_investigation(saved_result)

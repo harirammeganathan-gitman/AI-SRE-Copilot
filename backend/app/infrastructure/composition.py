@@ -1,5 +1,6 @@
 from backend.app.application.container import ServiceContainer
 from backend.app.application.ports.services import (
+    AgenticInvestigationRunner,
     DashboardService,
     DocumentIndexer,
     DocumentIngestionService,
@@ -30,6 +31,7 @@ def build_container(
     document_indexer: DocumentIndexer | None = None,
     rag_service: RagService | None = None,
     rca_service: RcaService | None = None,
+    agentic_investigation: AgenticInvestigationRunner | None = None,
     rca_report_repository: RcaReportRepository | None = None,
     dashboard_repository: DashboardRepository | None = None,
     database_health: HealthCheck | None = None,
@@ -57,6 +59,7 @@ def build_container(
         document_ingestion=ingestion_service,
         rag=rag_service,
         rca=rca_service,
+        agentic_investigation=agentic_investigation,
         rca_report_query=rca_report_query,
         dashboard=dashboard_service,
         incidents=incident_service,

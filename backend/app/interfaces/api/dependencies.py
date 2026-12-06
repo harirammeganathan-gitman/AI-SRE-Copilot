@@ -3,6 +3,7 @@ from fastapi import Request
 from backend.app.application.container import ServiceContainer
 from backend.app.application.exceptions import ServiceUnavailableError
 from backend.app.application.ports.services import (
+    AgenticInvestigationRunner,
     DashboardService,
     DocumentIngestionService,
     IncidentService,
@@ -45,6 +46,15 @@ def get_rca_service(request: Request) -> RcaService:
     if container.rca is None:
         raise ServiceUnavailableError("RCA service is not configured")
     return container.rca
+
+
+def get_agentic_investigation_service(
+    request: Request,
+) -> AgenticInvestigationRunner:
+    container = get_container(request)
+    if container.agentic_investigation is None:
+        raise ServiceUnavailableError("Agentic investigation service is not configured")
+    return container.agentic_investigation
 
 
 def get_rca_report_query_service(request: Request) -> RcaReportQueryService:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import streamlit as st
@@ -26,7 +27,7 @@ def _rca_request_timeout_seconds(settings: Settings) -> float:
     retry_delay = settings.rca_retry_backoff_seconds * sum(
         2**attempt for attempt in range(settings.rca_max_attempts - 1)
     )
-    return (
+    return float(
         settings.rca_timeout_seconds * (settings.rca_max_attempts + 1)
         + retry_delay
         + _FALLBACK_CHROMA_QUERY_TIMEOUT_SECONDS
@@ -203,6 +204,160 @@ def render_rca_report(report: dict[str, Any]) -> None:
         _render_bullets(limitations)
     else:
         st.caption("None")
+
+
+def render_agentic_investigation(result: dict[str, Any]) -> None:
+    report = result.get("rca")
+    if not isinstance(report, dict):
+        st.error("Agentic investigation response is missing its RCA report.")
+        return
+
+    st.subheader("Agentic RCA")
+    render_rca_report(report)
+    render_agent_trace(result.get("agent_trace"))
+    render_investigation_details(result, report)
+    render_agent_workflow()
+
+
+def render_agent_trace(trace: Any) -> None:
+    st.subheader("Agent Trace")
+    if not isinstance(trace, list) or not trace:
+        st.info("No agent trace was returned by the investigation API.")
+        return
+    for step in trace:
+        if not isinstance(step, str):
+            st.error("Agent trace contains an invalid step.")
+            return
+        st.markdown(f"**{_agent_for_trace(step)}** — {step}")
+
+
+def render_investigation_details(
+    result: dict[str, Any],
+    report: dict[str, Any],
+) -> None:
+    st.subheader("Investigation Details")
+    validation = result.get("validation_result")
+    validation = validation if isinstance(validation, dict) else {}
+    passed = validation.get("passed")
+    validation_label = (
+        "Passed" if passed is True else "Failed" if passed is False else "Not reported"
+    )
+    severity = report.get("severity")
+    st.metric("Severity", severity if isinstance(severity, str) else "Not reported")
+    st.metric("Validation result", validation_label)
+
+    chunk_count = _retrieved_chunk_count(result)
+    st.metric(
+        "Retrieved chunk count",
+        chunk_count if chunk_count is not None else "Not reported",
+    )
+
+    st.markdown("**Detected patterns**")
+    patterns = result.get("detected_patterns")
+    if isinstance(patterns, list) and all(isinstance(item, str) for item in patterns):
+        pattern_items = patterns
+    elif isinstance(patterns, str):
+        pattern_items = [patterns]
+    else:
+        pattern = _trace_detail(result.get("agent_trace"), "Analyzer detected ")
+        pattern_items = [pattern] if pattern else []
+    if pattern_items:
+        for pattern in pattern_items:
+            st.markdown(f"- {pattern}")
+    else:
+        st.caption("Pattern details were not reported by the investigation API.")
+
+    st.markdown("**Root cause candidates / supported claims**")
+    candidates = result.get("root_cause_candidates")
+    if isinstance(candidates, list):
+        candidate_items = [
+            item.get("root_cause", item.get("claim", ""))
+            if isinstance(item, dict)
+            else item
+            for item in candidates
+        ]
+        candidate_items = [item for item in candidate_items if isinstance(item, str) and item]
+        st.caption("Candidate list returned by the investigation API.")
+    else:
+        evidence = report.get("evidence", [])
+        candidate_items = [
+            item["claim"]
+            for item in evidence
+            if isinstance(item, dict)
+            and item.get("category") == "root_cause"
+            and isinstance(item.get("claim"), str)
+        ] if isinstance(evidence, list) else []
+        st.caption(
+            "The API does not expose the classifier's full candidate list; "
+            "showing root-cause claims in the returned RCA."
+        )
+    if candidate_items:
+        for candidate in dict.fromkeys(candidate_items):
+            st.markdown(f"- {candidate}")
+    else:
+        st.caption("No root-cause candidate or supported claim was returned.")
+
+    if validation.get("degraded") is True:
+        st.warning("The investigation used the existing degraded fallback.")
+    failed_rules = validation.get("failed_rules")
+    if isinstance(failed_rules, list) and failed_rules:
+        st.markdown("**Validation failures from prior attempts**")
+        for rule in failed_rules:
+            if isinstance(rule, str):
+                st.markdown(f"- {rule}")
+
+
+def render_agent_workflow() -> None:
+    st.subheader("Agent Workflow Visualization")
+    st.code(
+        "Supervisor\n"
+        "    ↓\n"
+        "Retriever\n"
+        "    ↓\n"
+        "Analyzer\n"
+        "    ↓\n"
+        "RCA\n"
+        "    ↓\n"
+        "Validator",
+        language="text",
+    )
+
+
+def _agent_for_trace(step: str) -> str:
+    for prefix, agent in (
+        ("Supervisor", "Supervisor"),
+        ("Retriever", "Retriever"),
+        ("Analyzer", "Analyzer"),
+        ("RCA Agent", "RCA"),
+        ("Validator", "Validator"),
+    ):
+        if step.startswith(prefix):
+            return agent
+    return "Workflow"
+
+
+def _retrieved_chunk_count(result: dict[str, Any]) -> int | None:
+    count = result.get("retrieved_chunk_count")
+    if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
+        return count
+    trace = result.get("agent_trace")
+    if not isinstance(trace, list):
+        return None
+    for step in trace:
+        if isinstance(step, str):
+            match = re.fullmatch(r"Retriever found (\d+) chunks?", step)
+            if match:
+                return int(match.group(1))
+    return None
+
+
+def _trace_detail(trace: Any, prefix: str) -> str | None:
+    if not isinstance(trace, list):
+        return None
+    for step in trace:
+        if isinstance(step, str) and step.startswith(prefix):
+            return step[len(prefix):].strip()
+    return None
 
 
 def _render_bullets(items: list[str]) -> None:

@@ -23,6 +23,9 @@ from backend.app.interfaces.api.exception_handlers import (
     handle_request_validation_error,
     handle_unexpected_error,
 )
+from backend.app.interfaces.api.v1.endpoints.agentic_investigation import (
+    router as agentic_investigation_router,
+)
 from backend.app.interfaces.api.v1.endpoints.dashboard import router as dashboard_router
 from backend.app.interfaces.api.v1.endpoints.health import router as health_router
 from backend.app.interfaces.api.v1.endpoints.incidents import router as incidents_router
@@ -99,6 +102,10 @@ def create_app(
     application.include_router(incidents_router, prefix=app_settings.api_v1_prefix)
     application.include_router(rag_router, prefix=app_settings.api_v1_prefix)
     application.include_router(rca_router, prefix=app_settings.api_v1_prefix)
+    application.include_router(
+        agentic_investigation_router,
+        prefix=app_settings.api_v1_prefix,
+    )
     application.include_router(reports_router, prefix=app_settings.api_v1_prefix)
     application.include_router(dashboard_router, prefix=app_settings.api_v1_prefix)
     logger.info(

@@ -6,6 +6,9 @@ import chromadb
 import httpx
 
 from backend.app.application.container import ServiceContainer
+from backend.app.application.services.agentic_investigation import (
+    AgenticInvestigationService,
+)
 from backend.app.application.services.document_embedding import OllamaChromaDocumentIndexer
 from backend.app.application.services.rag_retrieval import DefaultRagRetrievalService
 from backend.app.application.services.rca_generation import DefaultRcaGenerationService
@@ -125,6 +128,7 @@ async def build_runtime_resources(settings: Settings) -> RuntimeResources:
         )
 
     rca_service: DefaultRcaGenerationService | None = None
+    agentic_investigation: AgenticInvestigationService | None = None
     if rag_service is not None and chat_client is not None:
         rca_service = DefaultRcaGenerationService(
             rag_service,
@@ -134,6 +138,10 @@ async def build_runtime_resources(settings: Settings) -> RuntimeResources:
             retry_backoff_seconds=settings.rca_retry_backoff_seconds,
             report_repository=rca_report_repository,
         )
+        agentic_investigation = AgenticInvestigationService(
+            rca_service,
+            max_attempts=settings.rca_max_attempts,
+        )
 
     container = build_container(
         settings,
@@ -142,6 +150,7 @@ async def build_runtime_resources(settings: Settings) -> RuntimeResources:
         document_indexer=indexer,
         rag_service=rag_service,
         rca_service=rca_service,
+        agentic_investigation=agentic_investigation,
         rca_report_repository=rca_report_repository,
         dashboard_repository=dashboard_repository,
         database_health=postgres_repository,

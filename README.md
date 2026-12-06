@@ -17,6 +17,7 @@ AI SRE Copilot is a portfolio-grade platform for turning operational logs into s
 | Benchmark Harness | Implemented |
 | Validation Layer | Implemented |
 | Audit Trail | Implemented |
+| LangGraph Workflow | Implemented opt-in prototype |
 | Release Status | Pre-Release Candidate |
 | Production Status | Not Production Ready |
 | Real-Corpus Evaluation | Pending |
@@ -36,7 +37,21 @@ AI SRE Copilot is a portfolio-grade platform for turning operational logs into s
 - **SRE Domain Modeling:** root cause, symptom, impact, consequence, severity, and incident evidence.
 - **LLMOps:** local Ollama model integration and observable model-validation outcomes; production model operations remain future work.
 
-For detailed design and release documentation, see [Architecture](docs/Architecture.md), [RCA Engine](docs/RCA_Engine.md), [RCA Benchmark](docs/RCA_Benchmark.md), [Known Limitations](docs/Known_Limitations.md), and [Roadmap](docs/Roadmap.md).
+For detailed design and release documentation, see [Architecture](docs/Architecture.md), [RCA Engine](docs/RCA_Engine.md), [RCA Benchmark](docs/RCA_Benchmark.md), [Known Limitations](docs/Known_Limitations.md), [Roadmap](docs/Roadmap.md), and the [v1.2.0 LangGraph design](docs/LangGraph_Investigation_Design.md). Reviewer materials: [walkthrough](docs/Reviewer_Walkthrough.md), [agentic investigation demo](docs/Agentic_Investigation_Demo.md), [architecture diagrams](docs/Architecture_Diagrams.md), [demo script](docs/Demo_Script.md), [capabilities](docs/Capabilities.md), [reviewer summary](docs/Reviewer_Summary.md), [screenshot checklist](docs/Screenshot_Checklist.md), and [submission summary](docs/Submission_Summary.md).
+
+## Why This Project Is Different
+
+| Area | Typical general-purpose chatbot pattern | AI SRE Copilot |
+|---|---|---|
+| **RAG** | May answer from a conversation or broad knowledge context. | Retrieves evidence scoped to an incident and carries source metadata into the RCA. |
+| **Validation** | Often returns generated text without a domain validation pass. | Applies structured-output, citation, evidence, and consistency validation with bounded retries and conservative fallback. |
+| **Audit Trail** | Conversation history primarily records messages. | Persists RCA validation attempts, failed rules, rejection reasons, and support details for report review. |
+| **Benchmark Harness** | Qualitative examples may be used for demonstrations. | Includes deterministic scenario regressions, while explicitly separating fixture results from unmeasured real-corpus accuracy. |
+| **LangGraph** | Conversation turns are the primary interaction model. | An opt-in `StateGraph` coordinates bounded retrieval, analysis, RCA, and validation handoffs and returns a human-readable trace. |
+
+This comparison describes this project's implementation, not every chatbot.
+AI SRE Copilot is still a portfolio prototype: validation and retrieval reduce
+some risks but do not guarantee correctness or production readiness.
 
 ---
 
@@ -150,10 +165,11 @@ The backend follows Clean Architecture-inspired boundaries with repository abstr
 The RCA architecture has focused deterministic regression coverage for
 classification, evidence validation, recommendation generation, and fallback
 behavior. The focused run completed with **125 passed, 0 failed**. This
-validates tested code paths, not production quality: the live end-to-end
-workflow requires PostgreSQL, ChromaDB, and Ollama, and real-corpus RCA quality,
+validates tested code paths, not production quality. The complete backend test
+run completed with **233 passed** and one opt-in live end-to-end test skipped;
+that test requires PostgreSQL, ChromaDB, and Ollama. Real-corpus RCA quality,
 retrieval accuracy, and latency are not yet certified. See the
-[RCA benchmark and release-readiness report](docs/rca_benchmark.md).
+[RCA benchmark and release-readiness report](docs/RCA_Benchmark.md).
 
 ---
 
@@ -176,6 +192,7 @@ retrieval accuracy, and latency are not yet certified. See the
 | Severity classification | ✅ | Deterministic severity takes precedence; when it is unknown, a verified classifier-backed root-cause candidate may supply severity guidance. |
 | Recommendations and preventive actions | ✅ | Generated as advisory actions and grounded in supported patterns. |
 | RCA persistence and history | ✅ | Versioned reports with a cursor-paginated history API. |
+| LangGraph investigation | ✅ | Selectable from the Streamlit Investigation Mode control; calls `POST /api/v1/investigate-agentic` and displays the returned trace and investigation details. |
 | Streamlit dashboard | ✅ | Dependency status, incident investigation, uploads, and report browsing. |
 | Validation audit trail | ✅ | Stores retry outputs, failed rules, categories, rejection reasons, and support details including support type, source quote, source ID, and validated claim. |
 
@@ -330,7 +347,7 @@ Database migrations are maintained in [`database/postgres/migrations`](database/
 | AI engineering | RAG, structured generation, evidence grounding, retries, validation and auditability |
 | DevOps / SRE | Health and readiness checks, local service orchestration, incident-scoped retrieval |
 
-LangGraph orchestration, MLflow integration, and Prometheus/Grafana operational metrics are roadmap items, not currently integrated platform capabilities.
+LangGraph orchestration is available as an opt-in v1.2.0 prototype through the Streamlit Investigation Mode selector and the separate API route. MLflow integration and Prometheus/Grafana operational metrics remain future work.
 
 ---
 
@@ -348,8 +365,9 @@ AI_SRE_Copilot/
 │   └── tests/                 # Backend unit and integration tests
 ├── frontend/
 │   ├── app.py                 # Streamlit entry point
-│   ├── pages/                 # Dashboard and investigation pages
-│   ├── src/                   # UI clients and shared frontend code
+│   ├── pages/                 # Dashboard, uploads, investigation, reports
+│   ├── ui.py                  # Shared Streamlit presentation helpers
+│   ├── api_client.py          # FastAPI client
 │   └── tests/                 # Frontend tests
 ├── database/
 │   └── postgres/migrations/   # Ordered PostgreSQL schema migrations
@@ -402,22 +420,26 @@ Persist report and validation audit
 Review findings and sources in Streamlit
 ```
 
+The graph workflow is an additional opt-in API path:
+`POST /api/v1/investigate-agentic` → Supervisor → Retriever → Analyzer → RCA
+→ Validator → report finalization. It reuses the same RCA generation and
+validation components; see [Architecture Diagrams](docs/Architecture_Diagrams.md).
+
 ---
 
 ## 11. RCA Benchmarking
 
 ### Benchmark Results
 
-The ten-scenario deterministic regression review is **PARTIAL PASS**: 0 PASS,
-10 PARTIAL PASS, 0 FAIL. The focused test run passed 125/125 tests, but no
-scenario has an end-to-end real-corpus accuracy result. Root-cause, severity,
-recommendation, retrieval, and latency metrics are not measured; see the
-[scenario matrix and validation report](docs/rca_benchmark.md).
+The ten-scenario deterministic regression review reports **6 PASS, 4 PARTIAL
+PASS, 0 FAIL** on fixtures. No scenario has an end-to-end real-corpus accuracy
+result. Root-cause, severity, recommendation, retrieval, and latency metrics
+are not measured; see the [scenario matrix and validation report](docs/RCA_Benchmark.md).
 
 The benchmark suite is intended to evaluate retrieval and RCA quality, not just
 whether the model returns valid JSON. Record expected cause, citation quality,
 validation outcome, confidence, latency, and fallback behavior for each
-scenario. The [RCA benchmark report](docs/rca_benchmark.md) is the authoritative
+scenario. The [RCA benchmark report](docs/RCA_Benchmark.md) is the authoritative
 scenario matrix and result summary; its regression results are not a production
 quality claim.
 
@@ -433,14 +455,21 @@ Use multiple runs and a fixed evidence corpus before publishing aggregate qualit
 
 ## 12. Screenshots
 
-Screenshots are placeholders until reviewed captures are added. Suggested location: `docs/screenshots/`.
+Screenshots are placeholders until reviewed captures are added. Use the
+[screenshot checklist](docs/Screenshot_Checklist.md); suggested location:
+`docs/screenshots/`.
 
 | View | Screenshot |
 | --- | --- |
-| Dashboard | *Placeholder — add `dashboard.png`* |
-| Upload Logs | *Placeholder — add `upload-logs.png`* |
-| Incident Investigation | *Placeholder — add `incident-investigation.png`* |
-| RCA Reports | *Placeholder — add `rca-reports.png`* |
+| Dashboard | *Placeholder — add `01-dashboard.png`* |
+| Incident Creation | *Placeholder — add `02-incident-creation.png`* |
+| Log Upload | *Placeholder — add `03-log-upload.png`* |
+| RCA Generation | *Placeholder — add `04-rca-generation.png`* |
+| Validation Audit JSON | *Placeholder — add `05-validation-audit.png`* |
+| Agentic Investigation | [View screenshot](docs/screenshots/06-agentic-investigation.png) |
+| Agent Trace | [View screenshot](docs/screenshots/07-agent-trace.png) |
+| Investigation Details | [View screenshot](docs/screenshots/08-investigation-details.png) |
+| Benchmark Report | *Placeholder — add `09-benchmark-report.png`* |
 
 ---
 
@@ -535,6 +564,7 @@ The Streamlit UI must be configured to reach the local API endpoint. Never commi
 | Upload logs | `POST /api/v1/log-batches` |
 | Search evidence | `POST /api/v1/rag/search` |
 | Generate RCA | `POST /api/v1/incidents/{incident_id}/rca` |
+| Agentic investigation prototype | `POST /api/v1/investigate-agentic` |
 | Browse RCA history | `GET /api/v1/rca-reports` |
 
 Incident creation follows the backend `IncidentCreateRequest` schema. The incident number must match `INC-` followed by uppercase letters or digits in hyphen-separated segments (for example, `INC-TEST-ET-123`) and be at most 50 characters. The title must be 1–300 characters; severity must be P1–P4; optional service and environment names are limited to 200 and 100 characters. If `detected_at` is supplied through the API, it must include a timezone. The Streamlit UI uppercases the incident number and validates the request locally, showing field-specific errors without sending invalid input to the API. The backend remains authoritative for API clients.
@@ -553,9 +583,8 @@ The live end-to-end integration test requires PostgreSQL, ChromaDB, and Ollama. 
 
 ## 14. Project Status Notes
 
-`v1.1.0-rc.1` is the proposed public showcase pre-release candidate; its Git
-tag and GitHub release have not yet been created. It is not a production
-certification or a claim of measured real-world RCA accuracy. The Python
+`v1.1.0-rc.1` is the public showcase pre-release candidate tag. It is not a
+production certification or a claim of measured real-world RCA accuracy. The Python
 package metadata remains `0.1.0` in `pyproject.toml`.
 
 See the [v1.1.0-rc.1 release notes](docs/Release_Notes_v1.1.0_rc1.md) for a
@@ -569,11 +598,11 @@ scenario-level evidence and pending evaluation work.
 | Version | Planned work |
 | --- | --- |
 | **v1.1.0** | Benchmark expansion, a real-incident corpus, and accuracy metrics before stable release. |
-| **v1.2.0** | LangGraph multi-agent investigation workflows with explicit tool boundaries and human review. |
+| **v1.2.0** | Implemented opt-in LangGraph investigation prototype; broader evaluation and reviewer experience remain future work. |
 | **v1.3.0** | Incident classification, severity prediction, and feedback loops. |
 
-See the [detailed roadmap](docs/Roadmap.md). Roadmap entries describe intended
-work, not current functionality or delivery commitments.
+See the [detailed roadmap](docs/Roadmap.md). Implemented milestones are labeled;
+future entries describe intentions, not delivery commitments.
 
 ---
 
@@ -588,7 +617,7 @@ work, not current functionality or delivery commitments.
 - **Validation systems:** Explicit failure categories, deterministic rules, quality scoring, and persisted rejection analysis.
 - **DevOps and SRE:** Service orchestration, readiness checks, dependency health, and incident investigation workflows.
 - **MLOps:** Evaluation and model lifecycle management are planned; MLflow is not yet integrated.
-- **Agentic AI:** Multi-agent orchestration is planned; current RCA generation is an orchestrated service flow, not an autonomous agent system.
+- **Agentic AI:** An opt-in LangGraph workflow demonstrates bounded handoffs and trace output; its nodes are not independent autonomous LLM agents.
 
 ---
 

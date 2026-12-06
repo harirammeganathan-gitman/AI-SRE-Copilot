@@ -3,7 +3,7 @@ import logging
 import re
 from datetime import UTC, datetime
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
@@ -92,16 +92,9 @@ class DefaultRcaGenerationService:
         if not question:
             raise InvalidQueryError("RCA question must not be empty")
 
-        retrieval = await self._rag_service.search(
-            RetrievalQuery(
-                query=question,
-                document_ids=command.document_ids,
-                incident_id=command.incident_id,
-            )
-        )
-        root_cause_candidates = self._root_cause_classifier.classify(retrieval.sources)
-        canonical_evidence_candidates = self._canonical_evidence_classifier.classify(
-            retrieval.sources
+        retrieval = await self.retrieve_for_investigation(command)
+        root_cause_candidates, canonical_evidence_candidates = self.classify_retrieval(
+            retrieval
         )
         degraded = False
         validation_audit: tuple[RcaValidationAttempt, ...] = ()
@@ -115,8 +108,8 @@ class DefaultRcaGenerationService:
                     }
                 },
             )
-            content = self._build_without_evidence()
-            self._validator.validate(
+            content = self.build_without_evidence()
+            self.validate_draft(
                 content,
                 retrieval,
                 root_cause_candidates=root_cause_candidates,
@@ -131,8 +124,8 @@ class DefaultRcaGenerationService:
                     canonical_evidence_candidates,
                 )
             except (ServiceUnavailableError, UpstreamTimeoutError) as exc:
-                content = self._build_degraded_content(retrieval)
-                self._validator.validate(
+                content = self.build_degraded_content(retrieval)
+                self.validate_draft(
                     content,
                     retrieval,
                     require_completeness=False,
@@ -155,6 +148,139 @@ class DefaultRcaGenerationService:
                     },
                 )
 
+        return await self.finalize_report(
+            command,
+            retrieval,
+            root_cause_candidates,
+            content,
+            validation_audit,
+            degraded=degraded,
+        )
+
+    async def retrieve_for_investigation(
+        self,
+        command: GenerateRcaCommand,
+    ) -> RagSearchResult:
+        question = (command.question or "").strip()
+        if not question:
+            raise InvalidQueryError("RCA question must not be empty")
+        return await self._rag_service.search(
+            RetrievalQuery(
+                query=question,
+                document_ids=command.document_ids,
+                incident_id=command.incident_id,
+            )
+        )
+
+    def classify_retrieval(
+        self,
+        retrieval: RagSearchResult,
+    ) -> tuple[
+        tuple[RootCauseCandidate, ...],
+        tuple[CanonicalEvidenceCandidate, ...],
+    ]:
+        return (
+            self._root_cause_classifier.classify(retrieval.sources),
+            self._canonical_evidence_classifier.classify(retrieval.sources),
+        )
+
+    async def request_rca_draft(
+        self,
+        question: str,
+        retrieval: RagSearchResult,
+        root_cause_candidates: tuple[RootCauseCandidate, ...],
+        canonical_evidence_candidates: tuple[CanonicalEvidenceCandidate, ...],
+        *,
+        correction: str | None = None,
+    ) -> str:
+        user_prompt = build_rca_user_prompt(
+            question,
+            retrieval,
+            correction=correction,
+            root_cause_candidates=root_cause_candidates,
+            canonical_evidence_candidates=canonical_evidence_candidates,
+        )
+        async with asyncio.timeout(self._timeout_seconds):
+            return await self._chat_generator.generate_json(
+                system_prompt=SYSTEM_PROMPT,
+                user_prompt=user_prompt,
+                response_schema=self._build_response_schema(retrieval),
+            )
+
+    def parse_and_enrich_draft(
+        self,
+        raw_response: str,
+        retrieval: RagSearchResult,
+        root_cause_candidates: tuple[RootCauseCandidate, ...],
+        *,
+        incident_id: UUID,
+    ) -> RcaGeneratedContent:
+        content = RcaGeneratedContent.model_validate_json(raw_response)
+        content, normalized_category_count = (
+            self._validator.normalize_known_evidence_categories(content)
+        )
+        if normalized_category_count:
+            logger.info(
+                "rca_evidence_categories_normalized",
+                extra={
+                    "event_fields": {
+                        "incident_id": str(incident_id),
+                        "count": normalized_category_count,
+                    }
+                },
+            )
+        content = self._enrich_content(content, retrieval, root_cause_candidates)
+        return content
+
+    @staticmethod
+    def finalize_validated_draft(content: RcaGeneratedContent) -> RcaGeneratedContent:
+        return DefaultRcaGenerationService._remove_non_blocking_trigger_limitations(
+            content
+        )
+
+    def validate_draft(
+        self,
+        content: RcaGeneratedContent,
+        retrieval: RagSearchResult,
+        *,
+        root_cause_candidates: tuple[RootCauseCandidate, ...],
+        require_completeness: bool = True,
+    ) -> tuple[RcaValidationSupport, ...]:
+        return self._validator.validate(
+            content,
+            retrieval,
+            require_completeness=require_completeness,
+            root_cause_candidates=root_cause_candidates,
+        )
+
+    @staticmethod
+    def validation_correction(error: str) -> str:
+        return (
+            "Your previous response failed JSON or citation validation, or failed "
+            f"RCA consistency validation: {error}. Return a corrected response "
+            "matching the schema, cite exact source quotes except where a supplied "
+            "verified canonical candidate supports the correctly categorized impact, "
+            "consequence, or root cause, and correct causal classification and "
+            "confidence conflicts."
+        )
+
+    def build_degraded_content(self, retrieval: RagSearchResult) -> RcaGeneratedContent:
+        return self._build_degraded_content(retrieval)
+
+    @staticmethod
+    def build_without_evidence() -> RcaGeneratedContent:
+        return DefaultRcaGenerationService._build_without_evidence()
+
+    async def finalize_report(
+        self,
+        command: GenerateRcaCommand,
+        retrieval: RagSearchResult,
+        root_cause_candidates: tuple[RootCauseCandidate, ...],
+        content: RcaGeneratedContent,
+        validation_audit: tuple[RcaValidationAttempt, ...],
+        *,
+        degraded: bool = False,
+    ) -> RcaReport:
         cited_ids = {
             source_id for evidence in content.evidence for source_id in evidence.source_ids
         }
@@ -223,49 +349,29 @@ class DefaultRcaGenerationService:
         correction: str | None = None
         last_error: Exception | None = None
         validation_audit: list[RcaValidationAttempt] = []
-        response_schema = self._build_response_schema(retrieval)
         for attempt in range(1, self._max_attempts + 1):
             raw_response: str | None = None
             try:
-                user_prompt = build_rca_user_prompt(
+                raw_response = await self.request_rca_draft(
                     question,
                     retrieval,
+                    root_cause_candidates,
+                    canonical_evidence_candidates,
                     correction=correction,
-                    root_cause_candidates=root_cause_candidates,
-                    canonical_evidence_candidates=canonical_evidence_candidates,
                 )
-                async with asyncio.timeout(self._timeout_seconds):
-                    raw_response = await self._chat_generator.generate_json(
-                        system_prompt=SYSTEM_PROMPT,
-                        user_prompt=user_prompt,
-                        response_schema=response_schema,
-                    )
-                content = RcaGeneratedContent.model_validate_json(raw_response)
-                content, normalized_category_count = (
-                    self._validator.normalize_known_evidence_categories(content)
-                )
-                if normalized_category_count:
-                    logger.info(
-                        "rca_evidence_categories_normalized",
-                        extra={
-                            "event_fields": {
-                                "incident_id": str(command.incident_id),
-                                "count": normalized_category_count,
-                            }
-                        },
-                    )
-                content = self._enrich_content(
-                    content,
+                content = self.parse_and_enrich_draft(
+                    raw_response,
                     retrieval,
                     root_cause_candidates,
+                    incident_id=command.incident_id,
                 )
-                support_details = self._validator.validate(
+                support_details = self.validate_draft(
                     content,
                     retrieval,
                     root_cause_candidates=root_cause_candidates,
                 )
                 return (
-                    self._remove_non_blocking_trigger_limitations(content),
+                    self.finalize_validated_draft(content),
                     (
                         *validation_audit,
                         RcaValidationAttempt(
@@ -309,14 +415,7 @@ class DefaultRcaGenerationService:
                 )
             except (ValidationError, RcaValidationError) as exc:
                 last_error = exc
-                correction = (
-                    "Your previous response failed JSON or citation validation, or failed "
-                    f"RCA consistency validation: {exc}. Return a corrected response "
-                    "matching the schema, "
-                    "cite exact source quotes except where a supplied verified canonical "
-                    "candidate supports the correctly categorized impact, consequence, or "
-                    "root cause, and correct causal classification and confidence conflicts."
-                )
+                correction = self.validation_correction(str(exc))
                 event_fields = {
                     "incident_id": str(command.incident_id),
                     "attempt": attempt,

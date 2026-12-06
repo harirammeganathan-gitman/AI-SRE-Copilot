@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -176,6 +178,34 @@ def test_generation_uses_extended_timeout_and_incident_route() -> None:
 
     assert result == {"root_cause": "test"}
     assert requests[0].url.path == "/api/v1/incidents/incident-1/rca"
+    timeout = requests[0].extensions["timeout"]
+    assert timeout["read"] == 600
+    assert timeout["connect"] == 5
+
+
+def test_agentic_investigation_uses_versioned_route_and_extended_timeout() -> None:
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"agent_trace": ["Supervisor started"]})
+
+    client = _client(httpx.MockTransport(handle))
+    try:
+        result = client.investigate_agentic(
+            incident_id="incident-1",
+            question="Why did DNS resolution fail?",
+        )
+    finally:
+        client.close()
+
+    assert result == {"agent_trace": ["Supervisor started"]}
+    assert requests[0].method == "POST"
+    assert requests[0].url.path == "/api/v1/investigate-agentic"
+    assert json.loads(requests[0].content) == {
+        "incident_id": "incident-1",
+        "question": "Why did DNS resolution fail?",
+    }
     timeout = requests[0].extensions["timeout"]
     assert timeout["read"] == 600
     assert timeout["connect"] == 5
