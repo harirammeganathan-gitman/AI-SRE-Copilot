@@ -1,12 +1,42 @@
 # AI SRE Copilot
 
-### Intelligent Incident Response & Root Cause Analysis Platform
+## Enterprise AI-Powered Incident Investigation and Root Cause Analysis Platform
 
-**Enterprise-grade AI-powered Incident Response and Root Cause Analysis Platform using FastAPI, Streamlit, PostgreSQL, ChromaDB, Ollama, Llama 3.1, and Retrieval-Augmented Generation (RAG).**
+**Release:** `v1.1.0-rc.1` - **Release Candidate**
 
 AI SRE Copilot is a portfolio-grade platform for turning operational logs into searchable, source-grounded incident investigations. It combines conventional backend engineering and persistence with local LLM inference, vector retrieval, explicit validation, and an operator-facing dashboard.
 
-> **Important:** This is an actively evolving MVP, not a certified production incident-management service. RCA results are advisory, can be rejected by validation, and require human review before operational action. Production deployment requires security, availability, and operational hardening appropriate to the target environment.
+> **Release-candidate notice:** This is a portfolio project and is not production-certified. RCA results are advisory and require human review before operational action. Real-corpus evaluation is pending; do not interpret this release candidate as a production-readiness claim.
+
+## Current Status
+
+| Area | Status |
+|---|---|
+| Architecture | Validated |
+| RCA Engine | Validated |
+| Benchmark Harness | Implemented |
+| Validation Layer | Implemented |
+| Audit Trail | Implemented |
+| Release Status | Pre-Release Candidate |
+| Production Status | Not Production Ready |
+| Real-Corpus Evaluation | Pending |
+
+## What This Project Demonstrates
+
+- **Software Engineering:** typed service boundaries, API design, persistence, and maintainable application structure.
+- **FastAPI:** versioned endpoints, request validation, dependency wiring, and health checks.
+- **Streamlit:** operator-facing incident investigation and report review.
+- **PostgreSQL:** durable incident, document, report, and audit persistence.
+- **ChromaDB:** vector indexing for incident-scoped retrieval.
+- **RAG Engineering:** chunking, embeddings, retrieval, reranking, and source attribution.
+- **LLM Engineering:** structured local model output, bounded retries, and conservative fallback behavior.
+- **Knowledge Engineering:** operational pattern classification and canonical evidence mappings.
+- **AI Reliability Engineering:** evidence checks, explicit uncertainty, consistency validation, and auditability.
+- **Evaluation Harness Engineering:** deterministic scenario regressions and documented evaluation gaps.
+- **SRE Domain Modeling:** root cause, symptom, impact, consequence, severity, and incident evidence.
+- **LLMOps:** local Ollama model integration and observable model-validation outcomes; production model operations remain future work.
+
+For detailed design and release documentation, see [Architecture](docs/Architecture.md), [RCA Engine](docs/RCA_Engine.md), [RCA Benchmark](docs/RCA_Benchmark.md), [Known Limitations](docs/Known_Limitations.md), and [Roadmap](docs/Roadmap.md).
 
 ---
 
@@ -114,6 +144,16 @@ flowchart TD
 | **Validation** | Schema, source citation, evidence category, verified canonical support, and consistency checks before persistence. |
 
 The backend follows Clean Architecture-inspired boundaries with repository abstractions and dependency injection. LLM output is treated as untrusted input: generated claims are checked against retrieved evidence, and unsupported or invalid responses can be retried or returned as a marked degraded report.
+
+### Architecture Validation
+
+The RCA architecture has focused deterministic regression coverage for
+classification, evidence validation, recommendation generation, and fallback
+behavior. The focused run completed with **125 passed, 0 failed**. This
+validates tested code paths, not production quality: the live end-to-end
+workflow requires PostgreSQL, ChromaDB, and Ollama, and real-corpus RCA quality,
+retrieval accuracy, and latency are not yet certified. See the
+[RCA benchmark and release-readiness report](docs/rca_benchmark.md).
 
 ---
 
@@ -366,22 +406,20 @@ Review findings and sources in Streamlit
 
 ## 11. RCA Benchmarking
 
-The benchmark suite is intended to evaluate evidence retrieval and RCA quality—not just whether the model returns valid JSON. Each scenario should record expected cause, source citation quality, validation outcome, confidence, latency, and fallback behavior. Do not treat the table below as a performance claim.
+### Benchmark Results
 
-| Scenario | Expected failure class | Current benchmark status | Notes |
-| --- | --- | --- | --- |
-| Database pool exhaustion | Database failure | Deterministic outcome regression passes; end-to-end benchmark pending | Add retrieved production logs with explicit pool saturation evidence. |
-| `CrashLoopBackOff` | Kubernetes/workload failure | Classifier-backed P2, impact, and restart-consequence regressions pass; end-to-end benchmark pending | Also recognizes exit code 1 and missing environment-variable signals; validate against retrieved incidents. |
-| `ImagePullBackOff` | Image retrieval/deployment failure | Canonical outcome and classifier-backed P2 fallback regressions pass; end-to-end benchmark pending | Severity fallback is used only when deterministic classification is unknown and the cited root-cause candidate is verified against retrieved source text. |
-| Canonical impact/consequence outcomes | Service availability, degradation, and downstream failures | Deterministic mapping tests pass; end-to-end quality benchmark pending | Classifier-derived outcomes record support type, exact signal quote, source ID, and validated claim. |
-| OOM / `OOMKilled` | Memory failure | Deterministic outcome regression passes; end-to-end benchmark pending | Validate workload and impact citations against retrieved incidents. |
-| DNS failure | Network failure | Deterministic outcome and classifier-backed P2 fallback regressions pass; end-to-end benchmark pending | Include resolver error and affected service evidence. |
-| Disk full | Storage failure | Deterministic outcome and classifier-backed P2 fallback regressions pass; end-to-end benchmark pending | Include filesystem and transaction-log write-failure context. |
-| Certificate expired | Security failure | Classifier-backed P2, secure-connection impact, and API regressions pass; end-to-end benchmark pending | Only explicit certificate-expiration evidence infers `Expired SSL Certificate`; handshake/validation failures alone do not. |
-| CPU saturation | Resource saturation | Classifier-backed P2, degradation, and API regressions pass; end-to-end benchmark pending | CPU usage at 95%+, saturation, or throttling supports the cause; timeout/latency alone does not. |
-| Production outage | Service-impact classification | Partial deterministic P1 and canonical business-impact benchmark passes; real-corpus benchmark pending | The classifier intentionally leaves the root cause undetermined without causal evidence. |
+The ten-scenario deterministic regression review is **PARTIAL PASS**: 0 PASS,
+10 PARTIAL PASS, 0 FAIL. The focused test run passed 125/125 tests, but no
+scenario has an end-to-end real-corpus accuracy result. Root-cause, severity,
+recommendation, retrieval, and latency metrics are not measured; see the
+[scenario matrix and validation report](docs/rca_benchmark.md).
 
-**v1.1.0 release recommendation: NO-GO for production release until these scenarios are evaluated against a fixed real-incident corpus, including citation quality, false-positive rates, and end-to-end latency.** Current results are deterministic and mocked regressions, not production quality certification.
+The benchmark suite is intended to evaluate retrieval and RCA quality, not just
+whether the model returns valid JSON. Record expected cause, citation quality,
+validation outcome, confidence, latency, and fallback behavior for each
+scenario. The [RCA benchmark report](docs/rca_benchmark.md) is the authoritative
+scenario matrix and result summary; its regression results are not a production
+quality claim.
 
 ### Benchmark result template
 
@@ -513,17 +551,16 @@ The live end-to-end integration test requires PostgreSQL, ChromaDB, and Ollama. 
 
 ---
 
-## 14. Current Status
+## 14. Project Status Notes
 
-| Area | Status |
-| --- | --- |
-| Showcase milestone | **v1.0.0** |
-| MVP | **Complete for the local incident-to-RCA workflow** |
-| Architecture | **Validated in local development and integration flows** |
-| End-to-end workflow | **Implemented and exercised; RCA quality benchmarking continues** |
-| Python package metadata | `0.1.0` in `pyproject.toml` |
+`v1.1.0-rc.1` is the proposed public showcase pre-release candidate; its Git
+tag and GitHub release have not yet been created. It is not a production
+certification or a claim of measured real-world RCA accuracy. The Python
+package metadata remains `0.1.0` in `pyproject.toml`.
 
-The v1.0.0 label is the README showcase milestone; it is not a claim that the Python package has been published as version 1.0.0 or that the platform is production-certified.
+See the [v1.1.0-rc.1 release notes](docs/Release_Notes_v1.1.0_rc1.md) for a
+GitHub release draft and the [benchmark report](docs/RCA_Benchmark.md) for
+scenario-level evidence and pending evaluation work.
 
 ---
 
@@ -531,15 +568,12 @@ The v1.0.0 label is the README showcase milestone; it is not a claim that the Py
 
 | Version | Planned work |
 | --- | --- |
-| **v1.1.x** | RCA quality improvements, validator diagnostics, and extended benchmark suite. |
+| **v1.1.0** | Benchmark expansion, a real-incident corpus, and accuracy metrics before stable release. |
 | **v1.2.0** | LangGraph multi-agent investigation workflows with explicit tool boundaries and human review. |
-| **v1.3.0** | Incident classification and routing assistance. |
-| **v1.4.0** | Severity prediction models evaluated against deterministic baselines. |
-| **v1.5.0** | MLflow integration for experiment tracking and model lifecycle management. |
-| **v1.6.0** | Prometheus metrics and Grafana dashboards for service and pipeline observability. |
-| **v2.0.0** | Expanded Jenkins, Kubernetes, and production deployment workflows with security and reliability hardening. |
+| **v1.3.0** | Incident classification, severity prediction, and feedback loops. |
 
-Roadmap entries describe intended work, not current functionality or delivery commitments.
+See the [detailed roadmap](docs/Roadmap.md). Roadmap entries describe intended
+work, not current functionality or delivery commitments.
 
 ---
 
