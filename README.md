@@ -37,7 +37,7 @@ AI SRE Copilot is a portfolio-grade platform for turning operational logs into s
 - **SRE Domain Modeling:** root cause, symptom, impact, consequence, severity, and incident evidence.
 - **LLMOps:** local Ollama model integration and observable model-validation outcomes; production model operations remain future work.
 
-For detailed design and release documentation, see [Architecture](docs/Architecture.md), [RCA Engine](docs/RCA_Engine.md), [RCA Benchmark](docs/RCA_Benchmark.md), [Known Limitations](docs/Known_Limitations.md), [Roadmap](docs/Roadmap.md), and the [v1.2.0 LangGraph design](docs/LangGraph_Investigation_Design.md). Reviewer materials: [walkthrough](docs/Reviewer_Walkthrough.md), [agentic investigation demo](docs/Agentic_Investigation_Demo.md), [architecture diagrams](docs/Architecture_Diagrams.md), [demo script](docs/Demo_Script.md), [capabilities](docs/Capabilities.md), [reviewer summary](docs/Reviewer_Summary.md), [screenshot checklist](docs/Screenshot_Checklist.md), and [submission summary](docs/Submission_Summary.md).
+For detailed design and release documentation, see [Architecture](docs/Architecture.md), [RCA Engine](docs/RCA_Engine.md), [RCA Benchmark](docs/RCA_Benchmark.md), [Known Limitations](docs/Known_Limitations.md), [Roadmap](docs/Roadmap.md), and the [v1.2.0 LangGraph design](docs/LangGraph_Investigation_Design.md). Reviewer materials: [walkthrough](docs/Reviewer_Walkthrough.md), [demo dataset](docs/Demo_Dataset.md), [agentic investigation demo](docs/Agentic_Investigation_Demo.md), [architecture diagrams](docs/Architecture_Diagrams.md), [demo script](docs/Demo_Script.md), [capabilities](docs/Capabilities.md), [reviewer summary](docs/Reviewer_Summary.md), [screenshot checklist](docs/Screenshot_Checklist.md), and [submission summary](docs/Submission_Summary.md).
 
 ## Why This Project Is Different
 
@@ -453,23 +453,60 @@ Use multiple runs and a fixed evidence corpus before publishing aggregate qualit
 
 ---
 
+## Demo Dataset
+
+The repository includes four synthetic log samples in [`datasets/samples/`](datasets/samples/).
+Use a separate disposable incident for each file so retrieval remains scoped
+to one scenario. The [Demo Dataset guide](docs/Demo_Dataset.md) provides
+recommended questions and explains which demonstrations and screenshots each
+sample supports.
+
+| Scenario | Sample log | Supports |
+|---|---|---|
+| DNS Failure | [dns_failure.log](datasets/samples/dns_failure.log) | Reviewer walkthrough, demo script, and the available Agentic Investigation, Agent Trace, and Investigation Details screenshots. |
+| Disk Full | [disk_full.log](datasets/samples/disk_full.log) | Disk Full benchmark scenario and a Standard RCA demonstration. |
+| Docker Image Pull Failure | [docker_image_pull_failure.log](datasets/samples/docker_image_pull_failure.log) | Docker Image Pull Failure benchmark scenario and a Standard RCA demonstration. |
+| OOM Failure | [oom_failure.log](datasets/samples/oom_failure.log) | OOM Failure benchmark scenario and a Standard RCA demonstration. |
+
+These are synthetic reviewer inputs, not real incident data or an accuracy
+benchmark.
+
+---
+
 ## 12. Screenshots
 
-Screenshots are placeholders until reviewed captures are added. Use the
-[screenshot checklist](docs/Screenshot_Checklist.md); suggested location:
-`docs/screenshots/`.
+The repository includes the complete 15-image reviewer set. The DNS
+investigation uses synthetic data. See the
+[screenshot checklist](docs/Screenshot_Checklist.md) for capture guidance and
+the [coverage report](docs/Screenshot_Coverage_Report.md) for status and
+quality notes.
 
-| View | Screenshot |
-| --- | --- |
-| Dashboard | *Placeholder — add `01-dashboard.png`* |
-| Incident Creation | *Placeholder — add `02-incident-creation.png`* |
-| Log Upload | *Placeholder — add `03-log-upload.png`* |
-| RCA Generation | *Placeholder — add `04-rca-generation.png`* |
-| Validation Audit JSON | *Placeholder — add `05-validation-audit.png`* |
-| Agentic Investigation | [View screenshot](docs/screenshots/06-agentic-investigation.png) |
-| Agent Trace | [View screenshot](docs/screenshots/07-agent-trace.png) |
-| Investigation Details | [View screenshot](docs/screenshots/08-investigation-details.png) |
-| Benchmark Report | *Placeholder — add `09-benchmark-report.png`* |
+### Screenshot Inventory
+
+| # | View | Screenshot | Contents |
+| ---: | --- | --- | --- |
+| 1 | Dashboard | [01-dashboard.png](docs/screenshots/01-dashboard.png) | Platform health and dependency status. |
+| 2 | Incident Creation | [02-incident-creation.png](docs/screenshots/02-incident-creation.png) | Synthetic incident form. |
+| 3 | Incident Selector | [03-incident-selector.png](docs/screenshots/03-incident-selector.png) | Selected synthetic incident and upload controls. |
+| 4 | Log Upload | [04-log-upload.png](docs/screenshots/04-log-upload.png) | `dns_failure.log` selected in the upload form before submission. |
+| 5 | Investigation Page | [05-investigation-page.png](docs/screenshots/05-investigation-page.png) | Question and Standard/Agentic mode selector. |
+| 6 | Standard RCA | [06-standard-rca.png](docs/screenshots/06-standard-rca.png) | Assessment, findings, and cited DNS evidence. |
+| 7 | Agentic Investigation | [07-agentic-investigation.png](docs/screenshots/07-agentic-investigation.png) | Completed Agentic RCA with assessment and findings. |
+| 8 | Agent Trace | [08-agent-trace.png](docs/screenshots/08-agent-trace.png) | Supervisor, Retriever, Analyzer, RCA, and Validator steps. |
+| 9 | Investigation Details | [09-investigation-details.png](docs/screenshots/09-investigation-details.png) | Severity, validation, retrieved chunk count, patterns, and supported claims. |
+| 10 | RCA Report | [10-rca-report.png](docs/screenshots/10-rca-report.png) | Rendered view from persisted report v1 data: assessment, citations, and recommendations. |
+| 11 | Validation Audit | [11-validation-audit.png](docs/screenshots/11-validation-audit.png) | Visual summary from the persisted `validation_audit`; the UI exports audit details as JSON. |
+| 12 | Benchmark Results | [12-benchmark-report.png](docs/screenshots/12-benchmark-report.png) | Ten fixture scenarios and the real-corpus evaluation caveat. |
+| 13 | Architecture Diagram | [13-architecture-diagram.png](docs/screenshots/13-architecture-diagram.png) | System architecture rendered from the architecture documentation. |
+| 14 | LangGraph Workflow | [14-langgraph-workflow.png](docs/screenshots/14-langgraph-workflow.png) | Supervisor-coordinated graph and bounded validation/fallback paths. |
+| 15 | Reviewer Demo Flow | [15-reviewer-demo-flow.png](docs/screenshots/15-reviewer-demo-flow.png) | Timed synthetic DNS walkthrough. |
+| Legacy | Agentic Investigation | [06-agentic-investigation.png](docs/screenshots/06-agentic-investigation.png) | Older capture, superseded by `07-agentic-investigation.png`. |
+| Legacy | Agent Trace | [07-agent-trace.png](docs/screenshots/07-agent-trace.png) | Older capture, superseded by `08-agent-trace.png`. |
+| Legacy | Investigation Details | [08-investigation-details.png](docs/screenshots/08-investigation-details.png) | Older capture, superseded by `09-investigation-details.png`. |
+
+Screenshots 10–15 are rendered report or documentation visuals, not live
+application UI captures. Screenshot 04 shows the selected log before
+submission; the live demo flow separately verifies successful ingestion.
 
 ---
 

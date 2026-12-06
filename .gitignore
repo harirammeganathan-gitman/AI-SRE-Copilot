@@ -16,6 +16,8 @@ htmlcov/
 .idea/
 .vscode/
 *.log
+# Keep the synthetic reviewer-demo inputs versioned.
+!datasets/samples/*.log
 chroma_data/
 mlflow_data/
 postgres_data/

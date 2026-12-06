@@ -1,0 +1,4 @@
+2026-12-06T10:22:11Z ERROR storage-writer: No space left on device
+2026-12-06T10:22:12Z ERROR storage-writer: failed to write transaction log
+2026-12-06T10:22:13Z WARN database-service: transaction persistence unavailable
+2026-12-06T10:22:14Z ERROR checkout-api: requests failed while the storage volume was full

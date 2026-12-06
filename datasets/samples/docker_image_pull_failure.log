@@ -1,0 +1,4 @@
+2026-12-06T11:03:41Z ERROR image-puller: Image not found in registry: demo-registry.invalid/payments/api:v1.2.3
+2026-12-06T11:03:42Z WARN orchestrator: ImagePullBackOff for payments-api
+2026-12-06T11:03:43Z ERROR deployment-controller: deployment blocked because the container image could not be pulled
+2026-12-06T11:03:44Z WARN checkout-api: requests failed while the replacement deployment was unavailable

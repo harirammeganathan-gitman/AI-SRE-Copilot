@@ -1,0 +1,4 @@
+2026-12-06T12:48:05Z ERROR payments-worker: container terminated with reason OOMKilled
+2026-12-06T12:48:06Z ERROR payments-worker: memory limit exceeded; process was terminated
+2026-12-06T12:48:07Z WARN orchestrator: payments-worker pod restarted after the termination
+2026-12-06T12:48:08Z ERROR checkout-api: requests failed during the worker restart

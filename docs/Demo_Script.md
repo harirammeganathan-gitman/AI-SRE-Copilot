@@ -3,6 +3,8 @@
 - **Presenter:** AI SRE Copilot Review
 - **Target duration:** 3–5 minutes
 - **Demo data:** Synthetic DNS failure log and a disposable local incident.
+- **Visual guide:** [15-reviewer-demo-flow.png](screenshots/15-reviewer-demo-flow.png)
+  | [Screenshot checklist](Screenshot_Checklist.md)
 
 ## 0:00–0:30 — Introduce the Project
 
@@ -21,9 +23,12 @@
 ## 1:10–1:45 — Upload DNS Evidence
 
 1. Select the new incident.
-2. Upload a sanitized `.log` file containing DNS lookup/hostname resolution
-   failure and a downstream service symptom.
+2. Upload [`datasets/samples/dns_failure.log`](../datasets/samples/dns_failure.log),
+   the synthetic DNS sample described in the [Demo Dataset guide](Demo_Dataset.md).
 3. Confirm ingestion produced a document and chunks.
+
+The [log upload screenshot](screenshots/04-log-upload.png) shows the DNS
+sample selected before submission.
 
 ## 1:45–2:30 — Generate and Review an RCA
 
@@ -43,6 +48,10 @@
 2. Enter the same question and choose **Run Agentic Investigation**.
 3. Show the RCA, validation result, agent trace, workflow visualization, and
    investigation details.
+
+Captured references: [Agentic Investigation](screenshots/07-agentic-investigation.png),
+[Agent Trace](screenshots/08-agent-trace.png), and
+[Investigation Details](screenshots/09-investigation-details.png).
 
 > “LangGraph coordinates deterministic Supervisor, Retriever, Analyzer, RCA,
 > and Validator nodes. Only the existing RCA generation stage calls the LLM.

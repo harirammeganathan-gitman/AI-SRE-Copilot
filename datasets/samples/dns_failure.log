@@ -1,0 +1,4 @@
+2026-12-06T09:14:32Z ERROR checkout-api: DNS lookup failed for catalog.service.test
+2026-12-06T09:14:33Z WARN checkout-api: hostname could not be resolved
+2026-12-06T09:14:34Z ERROR checkout-api: checkout requests failed while contacting catalog.service.test
+2026-12-06T09:14:35Z WARN checkout-api: customer requests timed out during upstream connection

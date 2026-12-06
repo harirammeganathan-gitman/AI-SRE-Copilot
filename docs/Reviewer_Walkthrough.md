@@ -20,14 +20,17 @@ defaults to `http://localhost:8000`.
 2. Expand **Create incident**.
 3. Enter an incident number such as `INC-REVIEW-DNS`, a short title, and
    severity `P2`; submit.
-4. Keep the returned incident UUID available for the API request in Section 6.
+4. The Streamlit walkthrough uses the incident selector. Keep the returned
+   UUID only if you also want to try the optional API request in Section 6.
 
 The incident UUID scopes uploaded documents and retrieval.
 
 ## Section 2 — Upload Log
 
 1. On **Upload Logs**, select the new incident.
-2. Choose a sanitized `.log` or `.txt` file with DNS failure evidence.
+2. Choose [`datasets/samples/dns_failure.log`](../datasets/samples/dns_failure.log)
+   for this walkthrough. The [Demo Dataset guide](Demo_Dataset.md) lists all
+   scenario samples and their suggested source types.
 3. Select source type **application**, then choose **Upload and process**.
 4. Confirm the upload receipt reports a processed document and chunk count.
 

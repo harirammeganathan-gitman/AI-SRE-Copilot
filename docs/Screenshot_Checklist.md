@@ -1,31 +1,44 @@
 # Screenshot Checklist
 
-Capture screenshots from a local demo using synthetic or sanitized incident
-data. Remove credentials, hostnames, customer information, and real log
-contents before sharing publicly.
+The 15 requested assets are stored in `docs/screenshots/`. Use synthetic or
+sanitized incident data and inspect each image for secrets, clipped content,
+and readable text before sharing.
 
-| # | Required screen | Recommended filename | Capture guidance |
+| # | Required screen | Filename | Capture guidance |
 |---:|---|---|---|
-| 1 | Dashboard | `01-dashboard.png` | Show platform health and knowledge-base metrics. |
-| 2 | Incident Creation | `02-incident-creation.png` | Show the Create incident form with synthetic values, before or after a successful creation. |
-| 3 | Log Upload | `03-log-upload.png` | Show the selected incident, upload receipt, and processed chunk count. |
-| 4 | RCA Generation | `04-rca-generation.png` | Show the assessment, findings, citations, recommendations, and limitations. |
-| 5 | Audit Trail | `05-validation-audit.png` | Show the `validation_audit` section from the downloaded report JSON. |
-| 6 | Agentic Investigation | `06-agentic-investigation.png` | Show Agentic Investigation mode selected and a completed RCA response. |
-| 7 | Agent Trace | `07-agent-trace.png` | Show the Supervisor, Retriever, Analyzer, RCA, and Validator execution steps in Streamlit. |
-| 8 | Investigation Details | `08-investigation-details.png` | Show patterns, validation result, retrieved chunk count, severity, and root-cause claims in Streamlit. |
-| 9 | Benchmark Report | `09-benchmark-report.png` | Show the scenario status table and the fixture-vs-real-corpus qualification. |
+| 1 | Dashboard | `01-dashboard.png` | Show platform health and readable dependency status. |
+| 2 | Incident Creation | `02-incident-creation.png` | Show the Create incident form with synthetic values. |
+| 3 | Incident Selector | `03-incident-selector.png` | Show the selected synthetic incident on the upload page. |
+| 4 | Log Upload | `04-log-upload.png` | Show `dns_failure.log` selected before submission; successful ingestion is verified during the live demo. |
+| 5 | Investigation Page | `05-investigation-page.png` | Show the incident question and Standard/Agentic mode selector. |
+| 6 | Standard RCA | `06-standard-rca.png` | Show assessment, findings, cited evidence, and recommendations. |
+| 7 | Agentic Investigation | `07-agentic-investigation.png` | Show Agentic mode and a completed synthetic RCA. |
+| 8 | Agent Trace | `08-agent-trace.png` | Show the Supervisor, Retriever, Analyzer, RCA, and Validator steps. |
+| 9 | Investigation Details | `09-investigation-details.png` | Show patterns, validation, retrieved chunk count, severity, and supported claims. |
+| 10 | RCA Report | `10-rca-report.png` | Render the assessment, citations, and recommendations from persisted report data. |
+| 11 | Validation Audit | `11-validation-audit.png` | Show audit information derived from a persisted report; the UI exposes it through report JSON, not a dedicated panel. |
+| 12 | Benchmark Results | `12-benchmark-report.png` | Show all ten fixture statuses and the real-corpus evaluation caveat. |
+| 13 | Architecture Diagram | `13-architecture-diagram.png` | Render the system architecture documentation. |
+| 14 | LangGraph Workflow | `14-langgraph-workflow.png` | Render the graph stages, bounded retry, and fallback route. |
+| 15 | Reviewer Demo Flow | `15-reviewer-demo-flow.png` | Show the timed synthetic DNS review sequence. |
+
+Screenshots 10–15 are rendered report or documentation visuals rather than
+live application UI captures. The report and audit visuals summarize
+persisted report data; the benchmark visual summarizes fixture results.
+These are not claims of production accuracy.
 
 ## Capture Standards
 
-- Use consistent window size and readable text; crop unrelated desktop content.
-- Prefer a successful representative run, but do not hide degraded status or
-  limitations if they are part of the result shown.
+- Use a consistent desktop viewport, readable text, and no browser developer
+  tools or terminal overlap.
+- Prefer a successful representative run, but keep relevant degraded status
+  and limitations visible.
 - Capture Agent Trace and Investigation Details from the Streamlit agentic
-  view; retain the API response shape in test evidence if a field is not
-  available.
+  view. Do not label displayed supported claims as the classifier's complete
+  candidate list.
 - Do not use screenshots to imply measured accuracy or production readiness.
-- Store reviewed images under `docs/screenshots/` and use the filenames above.
-- Before committing screenshots, inspect every image for secrets and sensitive
-  operational data.
-
+- The legacy files `06-agentic-investigation.png`, `07-agent-trace.png`, and
+  `08-investigation-details.png` are retained but superseded by the numbered
+  07–09 captures above.
+- See the [Screenshot Coverage Report](Screenshot_Coverage_Report.md) for the
+  inspected inventory and quality findings.

@@ -40,17 +40,22 @@ repository. It is not an additional agent.
 
 ## Example Agent Trace
 
+The following trace was captured from the synthetic DNS demonstration:
+
 ```text
 Supervisor started
-Retriever found 5 chunks
-Analyzer detected DNS Resolution Failure
+Retriever found 1 chunk
+Analyzer detected DNS Resolution Failure, impact: Service unavailable, consequence: Service unavailable
+RCA Agent attempt 1 failed; handoff to Supervisor
 RCA Agent generated a draft
 Validator passed
 Supervisor finalized the investigation
 ```
 
 Actual trace entries depend on retrieved evidence and may also describe
-validation retries, no-evidence results, or degraded fallback.
+validation retries, no-evidence results, or degraded fallback. The captured
+run includes a retryable generation failure followed by a generated draft
+that passed validation.
 
 ## API Demonstration
 
@@ -60,6 +65,19 @@ The opt-in endpoint is `POST /api/v1/investigate-agentic`. It accepts
 **Agentic Investigation**, and run the investigation. The UI displays the
 agent trace and investigation details from that response. See the
 [Reviewer Walkthrough](Reviewer_Walkthrough.md).
+
+## Demonstration Screenshots
+
+These are the captured synthetic DNS run and its reviewer-facing output:
+
+![Completed Agentic Investigation](screenshots/07-agentic-investigation.png)
+
+![Agent Trace](screenshots/08-agent-trace.png)
+
+![Investigation Details](screenshots/09-investigation-details.png)
+
+The [LangGraph workflow diagram](screenshots/14-langgraph-workflow.png)
+shows the graph stages and bounded retry/fallback paths.
 
 ## Scope and Limitations
 
