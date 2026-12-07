@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     api_base_url: str = "http://localhost:8000"
 
     database_url: SecretStr | None = None
+    api_key: SecretStr | None = None
+    demo_password: SecretStr | None = None
     github_webhook_secret: SecretStr | None = None
     github_token: SecretStr | None = None
     github_auto_investigate: bool = False
@@ -101,11 +103,11 @@ class Settings(BaseSettings):
             normalized.append(origin)
         return normalized
 
-    @field_validator("github_webhook_secret", "github_token")
+    @field_validator("api_key", "demo_password", "github_webhook_secret", "github_token")
     @classmethod
-    def validate_github_secrets(cls, value: SecretStr | None) -> SecretStr | None:
+    def validate_secrets(cls, value: SecretStr | None) -> SecretStr | None:
         if value is not None and not value.get_secret_value().strip():
-            raise ValueError("GitHub secrets must not be blank")
+            raise ValueError("Secrets must not be blank")
         return value
 
     @field_validator("api_base_url", "chroma_url", "ollama_base_url")
@@ -135,6 +137,8 @@ class Settings(BaseSettings):
                 raise ValueError("API documentation must be disabled in production")
             if not self.allowed_hosts or "*" in self.allowed_hosts:
                 raise ValueError("production requires explicit allowed hosts")
+            if self.api_key is None:
+                raise ValueError("api_key is required in production")
         return self
 
     @property

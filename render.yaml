@@ -17,6 +17,8 @@ services:
         value: production
       - key: AI_SRE_DEPLOYMENT_MODE
         value: demo
+      - key: AI_SRE_API_KEY
+        generateValue: true
       - key: AI_SRE_ENABLE_API_DOCS
         value: "false"
       - key: AI_SRE_ALLOWED_HOSTS
@@ -51,6 +53,13 @@ services:
         value: demo
       - key: AI_SRE_API_BASE_URL
         value: https://ai-sre-copilot-api.onrender.com
+      - key: AI_SRE_API_KEY
+        fromService:
+          type: web
+          name: ai-sre-copilot-api
+          envVarKey: AI_SRE_API_KEY
+      - key: AI_SRE_DEMO_PASSWORD
+        sync: false
 
 databases:
   - name: ai-sre-copilot-db

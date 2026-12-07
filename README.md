@@ -865,7 +865,9 @@ imports, review APIs, and evaluation metrics remain available. ChromaDB- and
 Ollama-dependent log indexing, RAG, and RCA investigation are disabled; the UI
 displays this mode and retains incident creation and GitHub imports. Review and
 evaluation pages can be empty on a new database until report/review records
-exist.
+exist. The production demo UI requires a shared demo password, while the API
+requires a server-side Bearer key; health checks and the HMAC-verified GitHub
+webhook are the only unauthenticated API routes.
 
 For a full AI deployment, use `AI_SRE_DEPLOYMENT_MODE=full` on both services
 and configure reachable `AI_SRE_CHROMA_URL` and `AI_SRE_OLLAMA_BASE_URL`

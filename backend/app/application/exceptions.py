@@ -16,6 +16,10 @@ class ApplicationError(Exception):
         self.details = dict(details) if details is not None else None
 
 
+class AuthenticationRequiredError(ApplicationError):
+    code = "AUTHENTICATION_REQUIRED"
+
+
 class ResourceNotFoundError(ApplicationError):
     code = "RESOURCE_NOT_FOUND"
 

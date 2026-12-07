@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import re
 from typing import Any
 
@@ -20,11 +21,55 @@ def get_api_client() -> ApiClient:
         settings.api_base_url,
         settings.api_v1_prefix,
         _rca_request_timeout_seconds(settings),
+        (
+            settings.api_key.get_secret_value()
+            if settings.api_key is not None
+            else None
+        ),
     )
 
 
 def is_demo_mode() -> bool:
     return get_settings().deployment_mode == "demo"
+
+
+def is_demo_password_required() -> bool:
+    settings = get_settings()
+    return settings.environment == "production" and settings.deployment_mode == "demo"
+
+
+def require_demo_login() -> bool:
+    settings = get_settings()
+    if settings.environment != "production" or settings.deployment_mode != "demo":
+        return True
+    if settings.api_key is None:
+        st.error("Demo access is unavailable because the API key is not configured.")
+        return False
+    if settings.demo_password is None:
+        st.error("Demo access is unavailable because the demo password is not configured.")
+        return False
+    if st.session_state.get("_demo_authenticated") is True:
+        return True
+
+    st.title("AI SRE Copilot Demo")
+    st.caption("Enter the demo password to continue.")
+    with st.form("demo-login"):
+        password = st.text_input("Demo password", type="password")
+        submitted = st.form_submit_button("Continue")
+    if not submitted:
+        return False
+    if not hmac.compare_digest(
+        password.encode("utf-8"),
+        settings.demo_password.get_secret_value().encode("utf-8"),
+    ):
+        st.error("Incorrect demo password.")
+        return False
+    st.session_state["_demo_authenticated"] = True
+    return True
+
+
+def logout_demo_user() -> None:
+    st.session_state.pop("_demo_authenticated", None)
 
 
 def render_demo_mode_banner(message: str) -> None:
@@ -53,11 +98,13 @@ def _cached_api_client(
     base_url: str,
     api_prefix: str,
     rca_request_timeout_seconds: float,
+    api_key: str | None = None,
 ) -> ApiClient:
     return ApiClient(
         base_url,
         api_prefix=api_prefix,
         rca_request_timeout_seconds=rca_request_timeout_seconds,
+        api_key=api_key,
     )
 
 

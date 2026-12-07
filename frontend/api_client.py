@@ -22,6 +22,7 @@ class ApiClient:
         api_prefix: str = "/api/v1",
         timeout_seconds: float = 30,
         rca_request_timeout_seconds: float,
+        api_key: str | None = None,
         http_client: httpx.Client | None = None,
     ) -> None:
         normalized_prefix = "/" + api_prefix.strip("/")
@@ -31,6 +32,7 @@ class ApiClient:
             raise ValueError("rca_request_timeout_seconds must be positive")
         self._api_prefix = normalized_prefix
         self._rca_request_timeout_seconds = rca_request_timeout_seconds
+        self._api_key = api_key
         self._client = http_client or httpx.Client(
             base_url=base_url.rstrip("/"),
             timeout=httpx.Timeout(timeout_seconds, connect=5),
@@ -362,6 +364,10 @@ class ApiClient:
         **kwargs: Any,
     ) -> dict[str, Any]:
         try:
+            if self._api_key is not None:
+                headers = dict(kwargs.get("headers", {}))
+                headers["Authorization"] = f"Bearer {self._api_key}"
+                kwargs["headers"] = headers
             if timeout is not None:
                 kwargs["timeout"] = timeout
             response = self._client.request(method, path, **kwargs)
