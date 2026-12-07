@@ -1,0 +1,58 @@
+services:
+  - type: web
+    name: ai-sre-copilot-api
+    runtime: python
+    plan: 1c-2g
+    region: singapore
+    buildCommand: pip install .
+    preDeployCommand: python scripts/run_migrations.py
+    startCommand: python -m uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health/live
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.4
+      - key: AI_SRE_ENVIRONMENT
+        value: production
+      - key: AI_SRE_DEPLOYMENT_MODE
+        value: demo
+      - key: AI_SRE_ENABLE_API_DOCS
+        value: "false"
+      - key: AI_SRE_ALLOWED_HOSTS
+        value: '["ai-sre-copilot-api.onrender.com"]'
+      - key: AI_SRE_DATABASE_URL
+        fromDatabase:
+          name: ai-sre-copilot-db
+          property: connectionString
+      - key: AI_SRE_OLLAMA_CHAT_MODEL
+        value: llama3.1
+      - key: AI_SRE_OLLAMA_EMBEDDING_MODEL
+        value: nomic-embed-text
+      - key: AI_SRE_GITHUB_AUTO_INVESTIGATE
+        value: "false"
+
+  - type: web
+    name: ai-sre-copilot-ui
+    runtime: python
+    plan: 1c-2g
+    region: singapore
+    buildCommand: pip install .
+    startCommand: python -m streamlit run frontend/app.py --server.address 0.0.0.0 --server.port $PORT --server.headless true
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.4
+      - key: AI_SRE_ENVIRONMENT
+        value: production
+      - key: AI_SRE_DEPLOYMENT_MODE
+        value: demo
+      - key: AI_SRE_API_BASE_URL
+        value: https://ai-sre-copilot-api.onrender.com
+
+databases:
+  - name: ai-sre-copilot-db
+    databaseName: ai_sre_copilot
+    user: ai_sre_copilot
+    plan: 0.5c-1g
+    region: singapore
+    postgresMajorVersion: "16"
+    ipAllowList: []

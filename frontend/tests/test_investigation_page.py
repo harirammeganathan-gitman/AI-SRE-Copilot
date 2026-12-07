@@ -105,11 +105,31 @@ class _FakeApi:
             "agent_trace": [
                 "Supervisor started",
                 "Retriever found 1 chunk",
-                "Analyzer detected DNS Resolution Failure",
+                "Supervisor selected: DNS Agent",
+                "DNS Agent completed: Matched retrieved evidence: DNS lookup failed [chunk-1]",
                 "RCA Agent generated a draft",
                 "Validator passed",
                 "Supervisor finalized the investigation",
             ],
+            "participating_agents": [
+                "Supervisor Agent",
+                "Retriever Agent",
+                "DNS Agent",
+                "RCA Agent",
+                "Validator Agent",
+            ],
+            "agent_findings": [
+                {
+                    "agent": "DNS Agent",
+                    "finding": "Matched retrieved evidence: DNS lookup failed",
+                    "source_id": "chunk-1",
+                }
+            ],
+            "detected_patterns": ["DNS Resolution Failure"],
+            "routing_decision": "Selected specialists: DNS Agent.",
+            "investigation_summary": (
+                "Investigation finalized with root cause: DNS Resolution Failure."
+            ),
             "validation_result": {
                 "passed": True,
                 "degraded": False,
@@ -179,12 +199,39 @@ def test_investigation_mode_dispatches_to_the_matching_api(
         assert "Agent Trace" in fake_streamlit.headings
         assert "Investigation Details" in fake_streamlit.headings
         assert "Agent Workflow Visualization" in fake_streamlit.headings
-        assert any("**Analyzer**" in item for item in fake_streamlit.markdown_values)
+        assert "Participating Agents" in fake_streamlit.headings
+        assert "Agent Findings" in fake_streamlit.headings
+        assert any("**DNS**" in item for item in fake_streamlit.markdown_values)
+        assert "- DNS Resolution Failure" in fake_streamlit.markdown_values
         assert ("Retrieved chunk count", 1) in fake_streamlit.metrics
-        assert "Supervisor\n    ↓\nRetriever" in fake_streamlit.code_blocks[0]
+        assert "Supervisor\n    ↓\nRetriever\n    ↓\nDNS" in fake_streamlit.code_blocks[0]
     else:
         assert api.standard_calls == [
             ("incident-1", "Why did DNS resolution fail?")
         ]
         assert api.agentic_calls == []
         assert "Agent Trace" not in fake_streamlit.headings
+
+
+def test_demo_mode_hides_investigation_controls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_streamlit = _FakeStreamlit("Standard RCA", "")
+    banners: list[str] = []
+    monkeypatch.setattr(investigation, "st", fake_streamlit)
+    monkeypatch.setattr(investigation, "is_demo_mode", lambda: True)
+    monkeypatch.setattr(
+        investigation,
+        "render_demo_mode_banner",
+        lambda message: banners.append(message),
+    )
+    monkeypatch.setattr(
+        investigation,
+        "get_api_client",
+        lambda: pytest.fail("Demo investigation page must not call the API"),
+    )
+
+    investigation.render()
+
+    assert fake_streamlit.headings == []
+    assert len(banners) == 1

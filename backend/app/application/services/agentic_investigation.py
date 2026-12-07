@@ -1,10 +1,12 @@
 import logging
+import re
 from typing import Literal
 
 from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 
 from backend.app.application.dto.investigation import (
+    AgentFinding,
     AgenticInvestigationResult,
     AgenticValidationResult,
 )
@@ -26,12 +28,103 @@ from backend.app.application.investigation.state import (
 )
 from backend.app.application.services.rca_generation import DefaultRcaGenerationService
 from backend.app.application.services.rca_validator import RcaValidationError
+from backend.app.domain.repositories.evaluation_repository import EvaluationRepository
+from backend.app.domain.value_objects.evidence import EvidenceReference
 from backend.app.domain.value_objects.rca_validation_audit import (
     RcaValidationAttempt,
     RcaValidationFailure,
 )
 
 logger = logging.getLogger(__name__)
+
+_SPECIALISTS = (
+    ("dns_agent", "DNS Agent"),
+    ("storage_agent", "Storage Agent"),
+    ("memory_agent", "Memory Agent"),
+    ("kubernetes_agent", "Kubernetes Agent"),
+    ("security_agent", "Security Agent"),
+    ("network_agent", "Network Agent"),
+    ("cicd_agent", "CI/CD Agent"),
+)
+_SPECIALIST_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
+    "DNS Agent": (
+        re.compile(
+            r"\bDNS lookup failed\b|\bDNS resolution failed\b|"
+            r"\bhostname (?:was )?not resolved\b|\bNXDOMAIN\b|"
+            r"\bcould not resolve (?:host|hostname)\b|"
+            r"\btemporary failure in name resolution\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "Storage Agent": (
+        re.compile(
+            r"\bno space left on (?:the )?device\b|\bENOSPC\b|"
+            r"\bstorage (?:exhaustion|exhausted)\b|\bvolume exhaustion\b|"
+            r"\b(?:disk|filesystem|file system|volume)(?: capacity)?\s+"
+            r"(?:is\s+)?full\b|"
+            r"\b(?:disk|filesystem|file system|volume)\s+"
+            r"(?:usage|utilization)\s+(?:is\s+)?"
+            r"(?:above|exceeds?|over|at least)\s+\d{1,3}(?:\.\d+)?\s*%|"
+            r"\b(?:disk|filesystem|file system|volume)\s+"
+            r"(?:usage|utilization)\s+"
+            r"(?:(?:8\d|9\d|100)(?:\.\d+)?\s*%|threshold\b|critical\b|high\b)",
+            re.IGNORECASE,
+        ),
+    ),
+    "Memory Agent": (
+        re.compile(
+            r"\bOOMKilled\b|\bOutOfMemoryError\b|"
+            r"\b(?:heap exhaustion|heap space|out of memory|"
+            r"memory exhaustion|memory limit exceeded)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "Kubernetes Agent": (
+        re.compile(
+            r"\bCrashLoopBackOff\b|\bImagePullBackOff\b|\bErrImagePull\b|"
+            r"\bcontainer exited with code \d+\b|"
+            r"\b(?:back-off restarting failed container|failed to start container)\b|"
+            r"\b(?:readiness|liveness|startup) probe failed\b|"
+            r"\b(?:pod|container)\s+(?:lifecycle|startup|creation)\s+failure\b|"
+            r"\bpod (?:is )?(?:pending|failed|evicted|terminated)\b|"
+            r"\bfailed to schedule pod\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "Security Agent": (
+        re.compile(
+            r"\b(?:SSL|TLS|x509) certificate expired\b|"
+            r"\bcertificate expired\b|\bTLS handshake (?:failure|failed)\b|"
+            r"\bcertificate (?:validation|verification) failed\b|"
+            r"\bcertificate validation failure\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "Network Agent": (
+        re.compile(
+            r"\bconnection refused\b|\b(?:network )?connection timed out\b|"
+            r"\bnetwork timeout\b|\bconnectivity (?:failure|failed|issue)\b|"
+            r"\bunable to connect\b|\bconnection reset by peer\b|"
+            r"\bnetwork is unreachable\b|\bno route to host\b|"
+            r"\b(?:i/o timeout|context deadline exceeded)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "CI/CD Agent": (
+        re.compile(
+            r"\b(?:tests?|test suite|pytest|unit tests?)\s+(?:have\s+)?failed\b|"
+            r"\bfailed\s+(?:tests?|test suite|pytest|unit tests?)\b|"
+            r"\b(?:build|compilation|compile)\s+(?:has\s+)?failed\b|"
+            r"\bfailed\s+(?:to\s+)?(?:build|compile)\b|"
+            r"\bDocker build (?:failed|failure)\b|\bimage build failed\b|"
+            r"\b(?:deployment|deploy|rollout)\s+(?:has\s+)?failed\b|"
+            r"\bfailed\s+(?:to\s+)?(?:deploy|roll out)\b|"
+            r"\bdeployment failure\b|\bworkflow failed\b|"
+            r"\bProcess completed with exit code [1-9]\d*\b",
+            re.IGNORECASE,
+        ),
+    ),
+}
 
 
 class AgenticInvestigationService:
@@ -40,33 +133,45 @@ class AgenticInvestigationService:
         rca_generation_service: DefaultRcaGenerationService,
         *,
         max_attempts: int,
+        evaluation_repository: EvaluationRepository | None = None,
     ) -> None:
         if max_attempts < 1:
             raise ValueError("max_attempts must be positive")
         self._rca_generation_service = rca_generation_service
         self._max_attempts = max_attempts
+        self._evaluation_repository = evaluation_repository
         graph = StateGraph(InvestigationState)
         graph.add_node("supervisor", self._supervisor)
         graph.add_node("retriever", self._retrieve)
-        graph.add_node("analyzer", self._analyze)
         graph.add_node("rca_agent", self._generate_rca)
         graph.add_node("validator", self._validate)
         graph.add_node("finalize", self._finalize)
+        specialist_nodes = {
+            "dns_agent": self._dns_agent,
+            "storage_agent": self._storage_agent,
+            "memory_agent": self._memory_agent,
+            "kubernetes_agent": self._kubernetes_agent,
+            "security_agent": self._security_agent,
+            "network_agent": self._network_agent,
+            "cicd_agent": self._cicd_agent,
+        }
+        for node_name, node_function in specialist_nodes.items():
+            graph.add_node(node_name, node_function)
         graph.add_edge(START, "supervisor")
         graph.add_conditional_edges(
             "supervisor",
             self._next_handoff,
             {
                 "retrieve": "retriever",
-                "analyze": "analyzer",
                 "generate": "rca_agent",
                 "validate": "validator",
                 "fallback": "rca_agent",
                 "finalize": "finalize",
+                **{name: name for name, _ in _SPECIALISTS},
             },
         )
-        for node in ("retriever", "analyzer", "rca_agent", "validator"):
-            graph.add_edge(node, "supervisor")
+        for graph_node_name in ("retriever", "rca_agent", "validator", *specialist_nodes):
+            graph.add_edge(graph_node_name, "supervisor")
         graph.add_edge("finalize", END)
         self._graph = graph.compile()
 
@@ -83,6 +188,10 @@ class AgenticInvestigationService:
             "question": question,
             "retrieved_chunks": [],
             "detected_patterns": [],
+            "participating_agents": [],
+            "agent_findings": [],
+            "routing_decision": "",
+            "investigation_summary": "",
             "evidence": [],
             "root_cause": None,
             "impact": None,
@@ -94,6 +203,7 @@ class AgenticInvestigationService:
             "agent_trace": [],
             "stage": "start",
             "handoff_target": "retrieve",
+            "specialist_index": 0,
             "retrieval": None,
             "root_cause_candidates": (),
             "canonical_candidates": (),
@@ -126,39 +236,62 @@ class AgenticInvestigationService:
             attempts=len(report.validation_audit),
             failed_rules=failed_rules,
         )
-        return AgenticInvestigationResult(
+        result = AgenticInvestigationResult(
             report=report,
             agent_trace=tuple(final_state["agent_trace"]),
             validation_result=validation_result,
+            participating_agents=tuple(final_state["participating_agents"]),
+            agent_findings=tuple(final_state["agent_findings"]),
+            detected_patterns=tuple(final_state["detected_patterns"]),
+            routing_decision=final_state["routing_decision"],
+            investigation_summary=final_state["investigation_summary"],
         )
+        if self._evaluation_repository is not None:
+            await self._evaluation_repository.record_investigation(
+                report_id=result.report.report_id,
+                incident_id=result.report.incident_id,
+                participating_agents=result.participating_agents,
+                agent_trace=result.agent_trace,
+                routing_decision=result.routing_decision,
+                created_at=result.report.generated_at,
+            )
+        return result
 
     def _supervisor(self, state: InvestigationState) -> dict[str, object]:
         stage = state["stage"]
         if stage == "start":
-            handoff: InvestigationHandoff = "retrieve"
-            trace = ["Supervisor started"]
+            initial_handoff: InvestigationHandoff = "retrieve"
+            return {
+                "handoff_target": initial_handoff,
+                "agent_trace": ["Supervisor started"],
+            }
         elif stage == "retrieved":
-            handoff = "analyze"
-            trace = []
+            return self._plan_routing(state)
+        elif stage == "specialist_completed":
+            selected = [
+                node
+                for node, agent in _SPECIALISTS
+                if agent in state["participating_agents"]
+            ]
+            index = state["specialist_index"]
+            handoff = (
+                selected[index] if index < len(selected) else "generate"
+            )
         elif stage == "analyzed":
             handoff = "generate"
-            trace = []
+            # Kept for state compatibility with previously captured graph state.
         elif stage == "generated":
             handoff = "validate"
-            trace = []
         elif stage == "rejected":
             if state["attempt"] < self._max_attempts:
                 handoff = "generate"
-                trace = []
             else:
                 handoff = "fallback"
-                trace = []
         elif stage == "validated":
             handoff = "finalize"
-            trace = []
         else:
             raise RuntimeError(f"Supervisor received unexpected investigation stage: {stage}")
-        return {"handoff_target": handoff, "agent_trace": trace}
+        return {"handoff_target": handoff}
 
     @staticmethod
     def _next_handoff(state: InvestigationState) -> InvestigationHandoff:
@@ -179,13 +312,34 @@ class AgenticInvestigationService:
             "agent_trace": [f"Retriever found {count} {unit}"],
         }
 
-    def _analyze(self, state: InvestigationState) -> dict[str, object]:
+    def _plan_routing(self, state: InvestigationState) -> dict[str, object]:
         retrieval = self._require_retrieval(state)
         root_candidates, canonical_candidates = (
             self._rca_generation_service.classify_retrieval(retrieval)
         )
         patterns = self._detected_patterns(root_candidates, canonical_candidates)
-        detected = ", ".join(patterns) if patterns else "no known patterns"
+        findings_by_agent = {
+            agent: self._find_agent_findings(agent, retrieval.sources)
+            for _, agent in _SPECIALISTS
+        }
+        selected = [
+            (node, agent)
+            for node, agent in _SPECIALISTS
+            if findings_by_agent[agent]
+        ]
+        specialist_names = [agent for _, agent in selected]
+        routing_decision = (
+            "Selected specialists: " + ", ".join(specialist_names) + "."
+            if specialist_names
+            else "No listed specialist patterns matched; proceeding to RCA."
+        )
+        if patterns:
+            routing_decision += " Detected patterns: " + ", ".join(patterns) + "."
+        trace = (
+            "Supervisor selected: " + ", ".join(specialist_names)
+            if specialist_names
+            else "Supervisor selected no specialist agents"
+        )
         impact = next(
             (
                 item.canonical_claim
@@ -210,8 +364,81 @@ class AgenticInvestigationService:
             "impact": impact,
             "consequence": consequence,
             "stage": "analyzed",
-            "agent_trace": [f"Analyzer detected {detected}"],
+            "participating_agents": [
+                "Supervisor Agent",
+                "Retriever Agent",
+                *specialist_names,
+                "RCA Agent",
+                "Validator Agent",
+            ],
+            "routing_decision": routing_decision,
+            "handoff_target": selected[0][0] if selected else "generate",
+            "specialist_index": 0,
+            "agent_trace": [trace],
         }
+
+    def _dns_agent(self, state: InvestigationState) -> dict[str, object]:
+        return self._run_specialist(state, "DNS Agent")
+
+    def _storage_agent(self, state: InvestigationState) -> dict[str, object]:
+        return self._run_specialist(state, "Storage Agent")
+
+    def _memory_agent(self, state: InvestigationState) -> dict[str, object]:
+        return self._run_specialist(state, "Memory Agent")
+
+    def _kubernetes_agent(self, state: InvestigationState) -> dict[str, object]:
+        return self._run_specialist(state, "Kubernetes Agent")
+
+    def _security_agent(self, state: InvestigationState) -> dict[str, object]:
+        return self._run_specialist(state, "Security Agent")
+
+    def _network_agent(self, state: InvestigationState) -> dict[str, object]:
+        return self._run_specialist(state, "Network Agent")
+
+    def _cicd_agent(self, state: InvestigationState) -> dict[str, object]:
+        return self._run_specialist(state, "CI/CD Agent")
+
+    def _run_specialist(
+        self,
+        state: InvestigationState,
+        agent: str,
+    ) -> dict[str, object]:
+        retrieval = self._require_retrieval(state)
+        findings = self._find_agent_findings(agent, retrieval.sources)
+        if not findings:
+            raise RuntimeError(f"{agent} was routed without matching retrieved evidence")
+        rendered_findings = ", ".join(
+            f"{finding.finding} [{finding.source_id}]" for finding in findings
+        )
+        return {
+            "agent_findings": findings,
+            "stage": "specialist_completed",
+            "specialist_index": state["specialist_index"] + 1,
+            "agent_trace": [f"{agent} completed: {rendered_findings}"],
+        }
+
+    @staticmethod
+    def _find_agent_findings(
+        agent: str,
+        sources: tuple[EvidenceReference, ...],
+    ) -> list[AgentFinding]:
+        findings: list[AgentFinding] = []
+        seen: set[tuple[str, str]] = set()
+        for source in sources:
+            for pattern in _SPECIALIST_PATTERNS[agent]:
+                for match in pattern.finditer(source.excerpt):
+                    key = (source.chunk_id, match.group(0).casefold())
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    findings.append(
+                        AgentFinding(
+                            agent=agent,
+                            finding=f"Matched retrieved evidence: {match.group(0)}",
+                            source_id=source.chunk_id,
+                        )
+                    )
+        return findings
 
     async def _generate_rca(self, state: InvestigationState) -> dict[str, object]:
         retrieval = self._require_retrieval(state)
@@ -382,9 +609,19 @@ class AgenticInvestigationService:
                 }
             },
         )
+        selected_specialists = ", ".join(
+            agent
+            for _, agent in _SPECIALISTS
+            if agent in state["participating_agents"]
+        ) or "none"
         return {
             "report": report,
             "stage": "finalized",
+            "investigation_summary": (
+                f"RCA root cause: "
+                f"{report.root_cause or 'not established from retrieved evidence'}. "
+                f"Selected specialists: {selected_specialists}."
+            ),
             "agent_trace": ["Supervisor finalized the investigation"],
         }
 

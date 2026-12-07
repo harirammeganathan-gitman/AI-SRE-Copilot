@@ -44,16 +44,52 @@ def test_secret_settings_use_masked_secret_type() -> None:
     assert "secret" not in repr(settings.database_url)
 
 
+def test_github_integration_secrets_must_not_be_blank_and_auto_mode_defaults_off() -> None:
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+
+    assert settings.github_auto_investigate is False
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            github_webhook_secret="   ",
+        )
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            github_token="",
+        )
+
+
 def test_example_environment_file_is_valid() -> None:
     settings = Settings(_env_file=".env.example")  # type: ignore[call-arg]
 
     assert settings.environment == "development"
+    assert settings.deployment_mode == "full"
     assert settings.max_upload_size_bytes == 10 * 1024 * 1024
     assert settings.cors_allowed_origins == ["http://localhost:8501"]
     assert settings.top_k_retrieve == 15
     assert settings.top_k_rerank == 5
     assert settings.ollama_chat_model == "llama3.1"
     assert settings.rca_max_attempts == 3
+    assert settings.github_auto_investigate is False
+
+
+def test_render_environment_example_is_valid() -> None:
+    settings = Settings(_env_file=".env.render.example")  # type: ignore[call-arg]
+
+    assert settings.environment == "production"
+    assert settings.deployment_mode == "demo"
+    assert settings.enable_api_docs is False
+    assert settings.allowed_hosts == ["ai-sre-copilot-api.onrender.com"]
+    assert settings.api_base_url == "https://ai-sre-copilot-api.onrender.com"
+
+
+def test_deployment_mode_only_accepts_full_or_demo() -> None:
+    settings = Settings(_env_file=None, deployment_mode="demo")  # type: ignore[call-arg]
+    assert settings.deployment_mode == "demo"
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, deployment_mode="staging")  # type: ignore[call-arg]
 
 
 def test_rag_rerank_limit_must_not_exceed_retrieval_limit() -> None:

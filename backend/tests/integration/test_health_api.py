@@ -2,16 +2,30 @@ import pytest
 from fastapi import FastAPI, Query
 from httpx import AsyncClient
 
+from backend.app.application.container import ServiceContainer
 from backend.app.application.exceptions import ServiceUnavailableError
+from backend.app.core.config import Settings
 
 pytestmark = pytest.mark.anyio
+
+
+class _HealthCheck:
+    def __init__(self, healthy: bool) -> None:
+        self.healthy = healthy
+
+    async def is_healthy(self) -> bool:
+        return self.healthy
 
 
 async def test_liveness_returns_request_id(client: AsyncClient) -> None:
     response = await client.get("/health/live")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "checks": {}}
+    assert response.json() == {
+        "status": "ok",
+        "deployment_mode": "full",
+        "checks": {},
+    }
     assert response.headers["x-request-id"]
 
 
@@ -22,6 +36,7 @@ async def test_readiness_is_not_successful_until_services_are_wired(
     assert response.status_code == 503
     assert response.json() == {
         "status": "not_ready",
+        "deployment_mode": "full",
         "checks": {
             "document_ingestion": False,
             "rag": False,
@@ -31,6 +46,36 @@ async def test_readiness_is_not_successful_until_services_are_wired(
             "ollama_chat": False,
             "chromadb": False,
         },
+    }
+
+
+async def test_demo_readiness_requires_postgres_but_not_ai_services(
+    app: FastAPI,
+    client: AsyncClient,
+) -> None:
+    app.state.container = ServiceContainer(
+        deployment_mode="demo",
+        database_health=_HealthCheck(healthy=True),
+        ollama_health=_HealthCheck(healthy=False),
+        ollama_chat_health=_HealthCheck(healthy=False),
+        chroma_health=_HealthCheck(healthy=False),
+    )
+    app.state.settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        environment="test",
+        deployment_mode="demo",
+        allowed_hosts=["testserver"],
+    )
+
+    liveness = await client.get("/health/live")
+    readiness = await client.get("/health/ready")
+
+    assert liveness.json()["deployment_mode"] == "demo"
+    assert readiness.status_code == 200
+    assert readiness.json() == {
+        "status": "ready",
+        "deployment_mode": "demo",
+        "checks": {"postgres": True},
     }
 
 

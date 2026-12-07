@@ -168,5 +168,15 @@ class InMemoryIncidentRepository(IncidentRepository):
     async def get_by_id(self, incident_id: UUID) -> Incident | None:
         return self._incidents.get(incident_id)
 
+    async def get_by_number(self, incident_number: str) -> Incident | None:
+        return next(
+            (
+                incident
+                for incident in self._incidents.values()
+                if incident.incident_number == incident_number
+            ),
+            None,
+        )
+
     async def list_incidents(self, *, limit: int) -> Sequence[Incident]:
         return tuple(self._incidents.values())[:limit]

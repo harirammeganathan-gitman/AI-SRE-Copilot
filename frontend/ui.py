@@ -23,6 +23,15 @@ def get_api_client() -> ApiClient:
     )
 
 
+def is_demo_mode() -> bool:
+    return get_settings().deployment_mode == "demo"
+
+
+def render_demo_mode_banner(message: str) -> None:
+    if is_demo_mode():
+        st.info(f"Running in Demo Mode — {message}")
+
+
 def _rca_request_timeout_seconds(settings: Settings) -> float:
     retry_delay = settings.rca_retry_backoff_seconds * sum(
         2**attempt for attempt in range(settings.rca_max_attempts - 1)
@@ -216,7 +225,30 @@ def render_agentic_investigation(result: dict[str, Any]) -> None:
     render_rca_report(report)
     render_agent_trace(result.get("agent_trace"))
     render_investigation_details(result, report)
-    render_agent_workflow()
+    render_dynamic_routing_details(result)
+    render_agent_workflow(result.get("participating_agents"))
+
+
+def render_review_metrics(metrics: dict[str, Any]) -> None:
+    definitions = (
+        ("Approval Rate", "approval_rate", "approved_count"),
+        ("Rejection Rate", "rejection_rate", "rejected_count"),
+        ("Modification Rate", "modification_rate", "modified_count"),
+    )
+    columns = st.columns(3)
+    for column, (label, rate_key, count_key) in zip(columns, definitions, strict=True):
+        rate = metrics.get(rate_key)
+        count = metrics.get(count_key)
+        valid_rate = (
+            isinstance(rate, (int, float))
+            and not isinstance(rate, bool)
+            and 0 <= rate <= 1
+        )
+        valid_count = isinstance(count, int) and not isinstance(count, bool) and count >= 0
+        if not valid_rate or not valid_count:
+            st.error(f"{label} metrics are invalid.")
+            return
+        column.metric(label, f"{rate:.1%}", delta=f"{count} reviews")
 
 
 def render_agent_trace(trace: Any) -> None:
@@ -307,20 +339,65 @@ def render_investigation_details(
                 st.markdown(f"- {rule}")
 
 
-def render_agent_workflow() -> None:
-    st.subheader("Agent Workflow Visualization")
-    st.code(
-        "Supervisor\n"
-        "    ↓\n"
-        "Retriever\n"
-        "    ↓\n"
-        "Analyzer\n"
-        "    ↓\n"
-        "RCA\n"
-        "    ↓\n"
-        "Validator",
-        language="text",
+def render_dynamic_routing_details(result: dict[str, Any]) -> None:
+    st.subheader("Participating Agents")
+    participants = result.get("participating_agents")
+    if isinstance(participants, list) and all(
+        isinstance(agent, str) for agent in participants
+    ):
+        for agent in participants:
+            st.markdown(f"- {agent}")
+    else:
+        st.caption("Participating agents were not reported by the investigation API.")
+
+    st.subheader("Agent Findings")
+    findings = result.get("agent_findings")
+    if isinstance(findings, list):
+        for finding in findings:
+            if not isinstance(finding, dict):
+                st.error("Agent findings contain an invalid entry.")
+                return
+            agent = finding.get("agent")
+            text = finding.get("finding")
+            source_id = finding.get("source_id")
+            if not all(isinstance(value, str) for value in (agent, text, source_id)):
+                st.error("Agent findings contain an invalid entry.")
+                return
+            st.markdown(f"- **{agent}** — {text} (`{source_id}`)")
+        if not findings:
+            st.caption("No specialist findings were returned.")
+    else:
+        st.caption("Agent findings were not reported by the investigation API.")
+
+    routing_decision = result.get("routing_decision")
+    st.markdown("**Routing Decision**")
+    st.markdown(
+        routing_decision
+        if isinstance(routing_decision, str)
+        else "Routing decision was not reported by the investigation API."
     )
+    summary = result.get("investigation_summary")
+    st.markdown("**Investigation Summary**")
+    st.markdown(
+        summary
+        if isinstance(summary, str)
+        else "Investigation summary was not reported by the investigation API."
+    )
+
+
+def render_agent_workflow(participating_agents: Any = None) -> None:
+    st.subheader("Agent Workflow Visualization")
+    agents = (
+        participating_agents
+        if isinstance(participating_agents, list)
+        and all(isinstance(agent, str) for agent in participating_agents)
+        else ["Supervisor Agent", "Retriever Agent", "RCA Agent", "Validator Agent"]
+    )
+    specialist_order = [agent for _, agent in _SPECIALIST_DISPLAY_ORDER]
+    workflow = ["Supervisor", "Retriever"]
+    workflow.extend(agent for agent in specialist_order if agent in agents)
+    workflow.extend(("RCA", "Validator"))
+    st.code("\n    ↓\n".join(workflow), language="text")
 
 
 def _agent_for_trace(step: str) -> str:
@@ -330,10 +407,28 @@ def _agent_for_trace(step: str) -> str:
         ("Analyzer", "Analyzer"),
         ("RCA Agent", "RCA"),
         ("Validator", "Validator"),
+        ("DNS Agent", "DNS"),
+        ("Storage Agent", "Storage"),
+        ("Memory Agent", "Memory"),
+        ("Kubernetes Agent", "Kubernetes"),
+        ("Security Agent", "Security"),
+        ("Network Agent", "Network"),
+        ("CI/CD Agent", "CI/CD"),
     ):
         if step.startswith(prefix):
             return agent
     return "Workflow"
+
+
+_SPECIALIST_DISPLAY_ORDER = (
+    ("dns_agent", "DNS Agent"),
+    ("storage_agent", "Storage Agent"),
+    ("memory_agent", "Memory Agent"),
+    ("kubernetes_agent", "Kubernetes Agent"),
+    ("security_agent", "Security Agent"),
+    ("network_agent", "Network Agent"),
+    ("cicd_agent", "CI/CD Agent"),
+)
 
 
 def _retrieved_chunk_count(result: dict[str, Any]) -> int | None:

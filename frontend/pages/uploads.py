@@ -5,7 +5,12 @@ import streamlit as st
 
 from backend.app.core.config import get_settings
 from frontend.api_client import ApiClientError
-from frontend.ui import get_api_client, show_api_error
+from frontend.ui import (
+    get_api_client,
+    is_demo_mode,
+    render_demo_mode_banner,
+    show_api_error,
+)
 
 _HISTORY_LIMIT = 50
 
@@ -13,6 +18,12 @@ _HISTORY_LIMIT = 50
 def render() -> None:
     st.title("Upload logs")
     st.caption("Ingest UTF-8 application, Docker, Jenkins, or Kubernetes logs.")
+    demo_mode = is_demo_mode()
+    if demo_mode:
+        render_demo_mode_banner(
+            "Incident creation remains available, but log ingestion and indexing "
+            "require full deployment mode."
+        )
     st.session_state.setdefault("upload_history", [])
     api = get_api_client()
     max_upload_size_bytes = get_settings().max_upload_size_bytes
@@ -75,6 +86,10 @@ def render() -> None:
     else:
         incident_id = None
         st.info("Create an incident before uploading logs.")
+
+    if demo_mode:
+        _render_upload_history()
+        return
 
     with st.form("log-upload-form", clear_on_submit=False):
         files = st.file_uploader(
@@ -163,6 +178,10 @@ def render() -> None:
         if outcomes and all(item.get("status") != "failed" for item in outcomes):
             st.toast("Upload batch completed.")
 
+    _render_upload_history()
+
+
+def _render_upload_history() -> None:
     st.divider()
     st.subheader("Upload history")
     history = st.session_state.upload_history

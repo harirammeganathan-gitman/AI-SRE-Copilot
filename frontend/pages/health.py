@@ -13,7 +13,7 @@ _REFRESH_INTERVAL = "10s"
 def render() -> None:
     st.title("Live health monitor")
     st.caption(
-        "Checks FastAPI and its PostgreSQL, ChromaDB, and Ollama dependencies. "
+        "Checks FastAPI and its configured dependencies. "
         "Refreshes automatically every 10 seconds."
     )
     _render_health_checks(get_api_client())
@@ -45,26 +45,49 @@ def _render_health_checks(api: ApiClient) -> None:
 
     api_healthy = liveness.get("status") == "ok"
     ready = readiness.get("status") == "ready"
+    deployment_mode = readiness.get("deployment_mode", liveness.get("deployment_mode"))
+    if deployment_mode == "demo":
+        st.info(
+            "Running in Demo Mode. ChromaDB and Ollama are intentionally not required."
+        )
     if ready:
-        st.success("All services report ready.")
+        st.success(
+            "Database and application are ready."
+            if deployment_mode == "demo"
+            else "All configured services report ready."
+        )
     elif api_healthy:
         st.warning("FastAPI is live, but one or more dependencies are not ready.")
     else:
         st.error("FastAPI liveness check did not report healthy.")
 
-    _render_metrics(api_healthy, checks)
+    _render_metrics(api_healthy, checks, demo_mode=deployment_mode == "demo")
     elapsed_ms = (perf_counter() - started_at) * 1000
     st.caption(f"Last checked: {checked_at} · Health sweep: {elapsed_ms:.0f} ms")
 
 
-def _render_metrics(api_healthy: bool | None, checks: dict[str, Any] | None) -> None:
+def _render_metrics(
+    api_healthy: bool | None,
+    checks: dict[str, Any] | None,
+    *,
+    demo_mode: bool = False,
+) -> None:
     check_values = checks or {}
     services: tuple[tuple[str, bool | None], ...] = (
         ("FastAPI", api_healthy),
         ("PostgreSQL", _as_health(check_values.get("postgres"))),
-        ("ChromaDB", _as_health(check_values.get("chromadb"))),
-        ("Ollama · Embeddings", _as_health(check_values.get("ollama"))),
-        ("Ollama · Chat model", _as_health(check_values.get("ollama_chat"))),
+        (
+            "ChromaDB",
+            None if demo_mode else _as_health(check_values.get("chromadb")),
+        ),
+        (
+            "Ollama · Embeddings",
+            None if demo_mode else _as_health(check_values.get("ollama")),
+        ),
+        (
+            "Ollama · Chat model",
+            None if demo_mode else _as_health(check_values.get("ollama_chat")),
+        ),
     )
     columns = st.columns(3)
     for index, (name, healthy) in enumerate(services):
@@ -72,6 +95,8 @@ def _render_metrics(api_healthy: bool | None, checks: dict[str, Any] | None) -> 
             state = "Healthy"
         elif healthy is False:
             state = "Unreachable" if name == "FastAPI" else "Not ready"
+        elif demo_mode and name != "FastAPI" and name != "PostgreSQL":
+            state = "Disabled (demo mode)"
         else:
             state = "Unknown"
         with columns[index % len(columns)]:

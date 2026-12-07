@@ -21,6 +21,7 @@ from backend.app.infrastructure.clients.chromadb.vector_store import (
     COLLECTION_NAME,
     ChromaVectorStore,
 )
+from backend.app.infrastructure.clients.github_actions_logs import GitHubActionsLogClient
 from backend.app.infrastructure.clients.ollama.chat_client import OllamaChatClient
 from backend.app.infrastructure.clients.ollama.embedding_client import OllamaEmbeddingClient
 from backend.app.infrastructure.composition import build_container
@@ -30,11 +31,23 @@ from backend.app.infrastructure.persistence.postgres.dashboard_repository import
 from backend.app.infrastructure.persistence.postgres.document_repository import (
     PostgresDocumentRepository,
 )
+from backend.app.infrastructure.persistence.postgres.evaluation_repository import (
+    PostgresEvaluationRepository,
+)
+from backend.app.infrastructure.persistence.postgres.github_workflow_repository import (
+    PostgresGitHubWorkflowRepository,
+)
 from backend.app.infrastructure.persistence.postgres.incident_repository import (
     PostgresIncidentRepository,
 )
+from backend.app.infrastructure.persistence.postgres.incident_review_feedback_repository import (
+    PostgresIncidentReviewFeedbackRepository,
+)
 from backend.app.infrastructure.persistence.postgres.rca_report_repository import (
     PostgresRcaReportRepository,
+)
+from backend.app.infrastructure.persistence.postgres.real_incident_corpus_repository import (
+    PostgresRealIncidentCorpusRepository,
 )
 
 
@@ -61,6 +74,12 @@ async def build_runtime_resources(settings: Settings) -> RuntimeResources:
     rca_report_repository: PostgresRcaReportRepository | None = None
     dashboard_repository: PostgresDashboardRepository | None = None
     incident_repository: PostgresIncidentRepository | None = None
+    incident_review_feedback_repository: (
+        PostgresIncidentReviewFeedbackRepository | None
+    ) = None
+    evaluation_repository: PostgresEvaluationRepository | None = None
+    real_incident_corpus_repository: PostgresRealIncidentCorpusRepository | None = None
+    github_workflow_repository: PostgresGitHubWorkflowRepository | None = None
 
     if settings.database_url is not None:
         postgres_pool = await asyncpg.create_pool(
@@ -71,10 +90,18 @@ async def build_runtime_resources(settings: Settings) -> RuntimeResources:
         )
         postgres_repository = PostgresDocumentRepository(postgres_pool)
         incident_repository = PostgresIncidentRepository(postgres_pool)
+        incident_review_feedback_repository = PostgresIncidentReviewFeedbackRepository(
+            postgres_pool
+        )
         rca_report_repository = PostgresRcaReportRepository(postgres_pool)
         dashboard_repository = PostgresDashboardRepository(postgres_pool)
+        evaluation_repository = PostgresEvaluationRepository(postgres_pool)
+        real_incident_corpus_repository = PostgresRealIncidentCorpusRepository(
+            postgres_pool
+        )
+        github_workflow_repository = PostgresGitHubWorkflowRepository(postgres_pool)
 
-    if settings.ollama_base_url is not None:
+    if settings.deployment_mode == "full" and settings.ollama_base_url is not None:
         ollama_http_client = httpx.AsyncClient(
             base_url=str(settings.ollama_base_url).rstrip("/"),
             timeout=httpx.Timeout(settings.rca_timeout_seconds, connect=5.0),
@@ -89,7 +116,7 @@ async def build_runtime_resources(settings: Settings) -> RuntimeResources:
         )
 
     chroma_client: chromadb.api.ClientAPI | None = None
-    if settings.chroma_url is not None:
+    if settings.deployment_mode == "full" and settings.chroma_url is not None:
         chroma_url = urlsplit(str(settings.chroma_url))
         chroma_client = chromadb.HttpClient(
             host=chroma_url.hostname or "",
@@ -141,6 +168,7 @@ async def build_runtime_resources(settings: Settings) -> RuntimeResources:
         agentic_investigation = AgenticInvestigationService(
             rca_service,
             max_attempts=settings.rca_max_attempts,
+            evaluation_repository=evaluation_repository,
         )
 
     container = build_container(
@@ -152,7 +180,16 @@ async def build_runtime_resources(settings: Settings) -> RuntimeResources:
         rca_service=rca_service,
         agentic_investigation=agentic_investigation,
         rca_report_repository=rca_report_repository,
+        incident_review_feedback_repository=incident_review_feedback_repository,
         dashboard_repository=dashboard_repository,
+        evaluation_repository=evaluation_repository,
+        real_incident_corpus_repository=real_incident_corpus_repository,
+        github_workflow_repository=github_workflow_repository,
+        github_log_provider=(
+            GitHubActionsLogClient(settings.github_token.get_secret_value())
+            if settings.github_token is not None
+            else None
+        ),
         database_health=postgres_repository,
         ollama_health=embedding_provider,
         ollama_chat_health=chat_client,

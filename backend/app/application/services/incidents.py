@@ -46,6 +46,9 @@ class DefaultIncidentService:
             raise ResourceNotFoundError("Incident was not found")
         return incident
 
+    async def get_by_number(self, incident_number: str) -> Incident | None:
+        return await self._repository.get_by_number(incident_number)
+
     async def list_incidents(self, *, limit: int = 200) -> Sequence[Incident]:
         if limit < 1:
             raise ValueError("limit must be positive")
