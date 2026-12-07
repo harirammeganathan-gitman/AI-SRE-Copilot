@@ -856,6 +856,8 @@ Start ChromaDB in another terminal if not using the project startup helper:
 
 For Render deployment instructions, see
 [docs/Deployment_Render.md](docs/Deployment_Render.md).
+For pull request checks and GitHub security gates, see
+[docs/GitHub_Security_Gates.md](docs/GitHub_Security_Gates.md).
 
 #### Demo deployment
 
