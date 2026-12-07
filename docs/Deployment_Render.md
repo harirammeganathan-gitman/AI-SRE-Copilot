@@ -17,6 +17,8 @@ ChromaDB or Ollama: database-backed incident management, corpus management,
 review, GitHub import, and evaluation features remain enabled, while log
 indexing, RAG search, and RCA investigation are disabled. The UI displays a
 demo-mode banner and hides actions that require those AI services.
+Both web services are pinned to the `main` branch and configured to deploy on
+every commit to that branch.
 
 The services are configured for Singapore. Change all three `region` values
 together if a different region is preferred.
