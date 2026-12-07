@@ -9,6 +9,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.app.application.exceptions import (
     ApplicationError,
+    AuthenticationRequiredError,
     ConflictError,
     DocumentTooLargeError,
     InvalidDocumentError,
@@ -31,17 +32,29 @@ def _error_response(
     code: str,
     message: str,
     details: Mapping[str, Any] | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
     body = ErrorResponse(
         error=ErrorDetail(code=code, message=message, details=dict(details) if details else None),
         request_id=request_id_context.get(),
     )
-    return JSONResponse(status_code=status_code, content=body.model_dump(mode="json"))
+    return JSONResponse(
+        status_code=status_code,
+        content=body.model_dump(mode="json"),
+        headers=headers,
+    )
 
 
 async def handle_application_error(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, ApplicationError):
         raise TypeError("Application error handler received an unsupported exception")
+    if isinstance(exc, AuthenticationRequiredError):
+        return _error_response(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code=exc.code,
+            message=exc.message,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     if isinstance(exc, ResourceNotFoundError):
         return _error_response(
             status_code=status.HTTP_404_NOT_FOUND,

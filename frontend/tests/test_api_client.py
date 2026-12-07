@@ -50,6 +50,31 @@ def test_liveness_uses_fastapi_health_endpoint() -> None:
     assert requests[0].url.path == "/health/live"
 
 
+def test_api_client_sends_bearer_key_to_api_requests() -> None:
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"items": []})
+
+    http_client = httpx.Client(
+        base_url="http://api.test",
+        transport=httpx.MockTransport(handle),
+    )
+    client = ApiClient(
+        "http://api.test",
+        rca_request_timeout_seconds=600,
+        api_key="service-api-key",
+        http_client=http_client,
+    )
+    try:
+        client.list_incidents()
+    finally:
+        client.close()
+
+    assert requests[0].headers["Authorization"] == "Bearer service-api-key"
+
+
 def test_api_errors_use_backend_message_and_status() -> None:
     client = _client(
         httpx.MockTransport(

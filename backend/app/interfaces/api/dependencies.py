@@ -1,7 +1,12 @@
+import hmac
+
 from fastapi import Request
 
 from backend.app.application.container import ServiceContainer
-from backend.app.application.exceptions import ServiceUnavailableError
+from backend.app.application.exceptions import (
+    AuthenticationRequiredError,
+    ServiceUnavailableError,
+)
 from backend.app.application.ports.services import (
     AgenticInvestigationRunner,
     DashboardService,
@@ -17,6 +22,35 @@ from backend.app.application.ports.services import (
     RealIncidentCorpusService,
     ReviewIntelligenceService,
 )
+from backend.app.core.config import Settings
+
+_API_KEY_EXEMPT_PATHS = {"/health/live", "/health/ready"}
+
+
+def require_api_key(request: Request) -> None:
+    settings = request.app.state.settings
+    if not isinstance(settings, Settings):
+        raise RuntimeError("Application settings are not configured")
+
+    webhook_path = f"{settings.api_v1_prefix}/integrations/github/webhook"
+    if (
+        request.url.path in _API_KEY_EXEMPT_PATHS
+        or request.url.path == webhook_path
+        or settings.api_key is None
+    ):
+        return
+
+    authorization = request.headers.get("Authorization", "")
+    scheme, separator, supplied_key = authorization.partition(" ")
+    if (
+        scheme.lower() != "bearer"
+        or not separator
+        or not hmac.compare_digest(
+            supplied_key.encode("utf-8"),
+            settings.api_key.get_secret_value().encode("utf-8"),
+        )
+    ):
+        raise AuthenticationRequiredError("A valid API key is required")
 
 
 def get_container(request: Request) -> ServiceContainer:

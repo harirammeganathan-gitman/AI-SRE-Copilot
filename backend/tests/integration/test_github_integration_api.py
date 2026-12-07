@@ -125,6 +125,7 @@ def _integration(
     *,
     secret: str | None = None,
     demo_mode: bool = False,
+    api_key: str | None = None,
 ) -> tuple[
     FastAPI,
     _MemoryGitHubRepository,
@@ -146,6 +147,7 @@ def _integration(
         deployment_mode="demo" if demo_mode else "full",
         allowed_hosts=["testserver"],
         github_webhook_secret=secret,
+        api_key=api_key,
     )
     return (
         create_app(
@@ -247,7 +249,10 @@ async def test_workflow_job_webhook_requires_signature_and_creates_incident(
     client: AsyncClient,
     app: FastAPI,
 ) -> None:
-    api, repository, _, _ = _integration(secret="webhook-secret")
+    api, repository, _, _ = _integration(
+        secret="webhook-secret",
+        api_key="service-api-key",
+    )
     app.state.container = api.state.container
     app.state.settings = api.state.settings
     payload = {

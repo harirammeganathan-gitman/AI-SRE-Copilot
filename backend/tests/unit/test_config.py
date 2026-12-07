@@ -75,13 +75,40 @@ def test_example_environment_file_is_valid() -> None:
 
 
 def test_render_environment_example_is_valid() -> None:
-    settings = Settings(_env_file=".env.render.example")  # type: ignore[call-arg]
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=".env.render.example",
+        api_key=SecretStr("test-api-key"),
+    )
 
     assert settings.environment == "production"
     assert settings.deployment_mode == "demo"
     assert settings.enable_api_docs is False
     assert settings.allowed_hosts == ["ai-sre-copilot-api.onrender.com"]
     assert settings.api_base_url == "https://ai-sre-copilot-api.onrender.com"
+
+
+def test_production_requires_api_key() -> None:
+    with pytest.raises(ValidationError, match="api_key is required in production"):
+        Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            environment="production",
+            allowed_hosts=["api.example.com"],
+        )
+
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        environment="production",
+        allowed_hosts=["api.example.com"],
+        api_key=SecretStr("test-api-key"),
+    )
+    assert settings.api_key is not None
+
+
+def test_api_and_demo_secrets_must_not_be_blank() -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, api_key="  ")  # type: ignore[call-arg]
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, demo_password="")  # type: ignore[call-arg]
 
 
 def test_deployment_mode_only_accepts_full_or_demo() -> None:

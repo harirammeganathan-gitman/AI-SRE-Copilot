@@ -10,7 +10,14 @@ from frontend.pages.incident_corpus import render as incident_corpus_page
 from frontend.pages.investigation import render as investigation_page
 from frontend.pages.reports import render as reports_page
 from frontend.pages.uploads import render as uploads_page
-from frontend.ui import get_api_client, is_demo_mode, render_demo_mode_banner
+from frontend.ui import (
+    get_api_client,
+    is_demo_mode,
+    is_demo_password_required,
+    logout_demo_user,
+    render_demo_mode_banner,
+    require_demo_login,
+)
 
 st.set_page_config(
     page_title="AI SRE Copilot",
@@ -18,6 +25,9 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+
+if not require_demo_login():
+    st.stop()
 
 st.markdown(
     """
@@ -41,6 +51,9 @@ with st.sidebar:
         render_demo_mode_banner(
             "RAG search, log indexing, and AI investigation are disabled."
         )
+    if is_demo_password_required() and st.button("Log out", key="demo-logout"):
+        logout_demo_user()
+        st.rerun()
     st.divider()
     st.caption("API: " + get_api_client().base_url)
 

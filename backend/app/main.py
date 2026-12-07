@@ -2,7 +2,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -16,6 +16,7 @@ from backend.app.core.middleware import RequestContextMiddleware
 from backend.app.domain.exceptions import DomainError
 from backend.app.infrastructure.composition import build_container
 from backend.app.infrastructure.runtime import RuntimeResources, build_runtime_resources
+from backend.app.interfaces.api.dependencies import require_api_key
 from backend.app.interfaces.api.exception_handlers import (
     handle_application_error,
     handle_domain_error,
@@ -72,6 +73,7 @@ def create_app(
         redoc_url="/redoc" if docs_enabled else None,
         openapi_url="/openapi.json" if docs_enabled else None,
         lifespan=lifespan,
+        dependencies=[Depends(require_api_key)],
     )
     application.state.settings = app_settings
     application.state.container = (
