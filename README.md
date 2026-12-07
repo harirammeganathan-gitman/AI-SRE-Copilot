@@ -1,33 +1,25 @@
 # AI SRE Copilot
 
-## Enterprise AI-Powered Incident Investigation and Root Cause Analysis Platform
+## Evidence-Grounded SRE Incident Investigation
 
-**Release:** `v2.0.0` - **GitHub Actions Incident Integration**
+**Feature baseline:** `v2.0.0` - GitHub Actions Incident Integration
 
-AI SRE Copilot is a portfolio-grade platform for turning operational logs into searchable, source-grounded incident investigations. It combines conventional backend engineering and persistence with local LLM inference, vector retrieval, explicit validation, and an operator-facing dashboard.
+AI SRE Copilot turns operational evidence into incident-scoped investigations with cited findings, a validated root-cause analysis (RCA), and a reviewable audit trail. It combines a FastAPI backend, a Streamlit interface, PostgreSQL persistence, ChromaDB retrieval, local Ollama inference, and an optional LangGraph workflow.
 
-> **Release-candidate notice:** This is a portfolio project and is not production-certified. RCA results are advisory and require human review before operational action. Real-corpus evaluation is pending; do not interpret this release candidate as a production-readiness claim.
+> **Portfolio/demo project:** This system is not production-certified. RCA results are advisory and require human review before action. Fixture tests are not measured real-world accuracy; real-corpus evaluation remains pending.
 
 ## Current Status
 
 | Area | Status |
 |---|---|
-| Architecture | Validated |
-| RCA Engine | Validated |
-| Benchmark Harness | Implemented |
-| Validation Layer | Implemented |
-| Audit Trail | Implemented |
-| LangGraph Workflow | Implemented dynamic opt-in prototype |
-| Human RCA Review | Implemented review actions, audit history, and metrics |
-| Evaluation Dashboard | Implemented aggregated RCA, review, quality, LangGraph, benchmark-status, and audit metrics |
-| Review Intelligence | Implemented generated-vs-reviewed comparisons, trends, correction metrics, and JSONL feedback export |
-| Evaluation Dataset | Implemented searchable, filterable, sortable review dataset with pagination, metrics, and JSON/JSONL/CSV export |
-| Ground Truth Evaluation | Implemented reviewer-grounded RCA accuracy, category scorecards, comparison records, and weekly trends |
-| Real Incident Corpus | Implemented labelled-incident CRUD, search, JSON/JSONL/CSV import, RCA comparisons, and corpus accuracy metrics |
-| GitHub Actions Integration | Implemented signed workflow webhooks, manual failure import, incident/evidence creation, optional investigation, CI/CD routing, and review metrics |
-| Release Status | Pre-Release Candidate |
-| Production Status | Not Production Ready |
-| Real-Corpus Evaluation | Pending |
+| Core RCA | Implemented: incident-scoped retrieval, structured generation, validation, bounded retries, and persisted audit |
+| LangGraph investigation | Implemented: supervisor-selected DNS, Storage, Memory, Kubernetes, Security, Network, and CI/CD specialists |
+| Human oversight | Implemented: approve, reject, or modify reports; generated reports remain immutable |
+| Evaluation | Implemented dashboards, reviewer comparisons, and incident-corpus tooling; real-corpus results are not yet established |
+| GitHub Actions | Implemented signed failure webhooks, manual imports, incident/evidence creation, and optional investigation |
+| Public Render demo | Deployed in password-protected `demo` mode; Ollama and ChromaDB are not connected |
+| CI and security workflows | Python checks, secret scanning, and dependency review run through GitHub Actions |
+| Production readiness | Not certified; real-corpus evaluation and operational readiness work remain |
 
 ## What This Project Demonstrates
 
@@ -42,9 +34,30 @@ AI SRE Copilot is a portfolio-grade platform for turning operational logs into s
 - **AI Reliability Engineering:** evidence checks, explicit uncertainty, consistency validation, and auditability.
 - **Evaluation Harness Engineering:** deterministic scenario regressions and documented evaluation gaps.
 - **SRE Domain Modeling:** root cause, symptom, impact, consequence, severity, and incident evidence.
+- **DevSecOps:** pull-request quality checks, secret scanning, dependency review, and automated dependency update proposals.
 - **LLMOps:** local Ollama model integration and observable model-validation outcomes; production model operations remain future work.
 
 For detailed design and release documentation, see [Architecture](docs/Architecture.md), [Evaluation Dashboard](docs/Evaluation_Dashboard.md), [RCA Engine](docs/RCA_Engine.md), [RCA Benchmark](docs/RCA_Benchmark.md), [Known Limitations](docs/Known_Limitations.md), [Roadmap](docs/Roadmap.md), and the [v1.2.0 LangGraph design](docs/LangGraph_Investigation_Design.md). Reviewer materials: [walkthrough](docs/Reviewer_Walkthrough.md), [demo dataset](docs/Demo_Dataset.md), [agentic investigation demo](docs/Agentic_Investigation_Demo.md), [architecture diagrams](docs/Architecture_Diagrams.md), [demo script](docs/Demo_Script.md), [capabilities](docs/Capabilities.md), [reviewer summary](docs/Reviewer_Summary.md), [screenshot checklist](docs/Screenshot_Checklist.md), and [submission summary](docs/Submission_Summary.md).
+
+Pull requests targeting `main` run Python checks, secret scanning, and
+dependency review. Making those checks merge requirements is a separate
+repository ruleset setting; see the [GitHub security-gates guide](docs/GitHub_Security_Gates.md).
+
+## Live Demo and Reviewer Guide
+
+- **[Open the Streamlit demo](https://ai-sre-copilot-ui.onrender.com/)** — the shared demo password is provided separately by the project owner; it is intentionally not published in this repository.
+- **[API liveness](https://ai-sre-copilot-api.onrender.com/health/live)** and **[API readiness](https://ai-sre-copilot-api.onrender.com/health/ready)** — check the API process, deployment mode, and dependency readiness.
+- **[Start the 5–10 minute reviewer walkthrough](docs/Reviewer_Walkthrough.md)** or use the [3–5 minute demo script](docs/Demo_Script.md).
+
+The public deployment is intentionally a **demo-mode showcase**, not the full AI runtime. It supports the database-backed UI and available incident, corpus, GitHub import, review, and evaluation features. ChromaDB and Ollama are not provisioned there, so log indexing, retrieval, and RCA investigation are disabled. The full AI workflow can be run locally by following [Local Setup](#13-local-setup). The Render Blueprint uses paid service plans; review its costs before provisioning or changing the deployment.
+
+The screenshots below show the local full-mode workflow and illustrate the evidence and validation experience; they are not screenshots of the limited public demo.
+
+<p align="center">
+  <img src="docs/screenshots/07-agentic-investigation.png" alt="Evidence-grounded agentic RCA report" width="48%">
+  <img src="docs/screenshots/11-validation-audit.png" alt="Persisted RCA validation audit and evidence support" width="48%">
+</p>
+<p align="center"><em>Agentic investigation report and validation audit. See the <a href="docs/Screenshot_Checklist.md">screenshot inventory</a> for the complete reviewer set.</em></p>
 
 ### Portfolio Showcase
 
@@ -181,13 +194,12 @@ The backend follows Clean Architecture-inspired boundaries with repository abstr
 
 ### Architecture Validation
 
-The RCA architecture has focused deterministic regression coverage for
-classification, evidence validation, recommendation generation, and fallback
-behavior. The focused run completed with **125 passed, 0 failed**. This
-validates tested code paths, not production quality. The complete backend test
-run completed with **233 passed** and one opt-in live end-to-end test skipped;
-that test requires PostgreSQL, ChromaDB, and Ollama. Real-corpus RCA quality,
-retrieval accuracy, and latency are not yet certified. See the
+The test suite covers deterministic classification, evidence validation,
+recommendation generation, API behavior, persistence boundaries, and fallback
+paths. Run `pytest` for the current suite; the opt-in live end-to-end test
+requires PostgreSQL, ChromaDB, and Ollama. Passing tests demonstrate covered
+behavior, not production quality. Real-corpus RCA quality, retrieval accuracy,
+and latency are not yet certified. See the
 [RCA benchmark and release-readiness report](docs/RCA_Benchmark.md).
 
 ---
@@ -603,7 +615,7 @@ Database migrations are maintained in [`database/postgres/migrations`](database/
 
 | Area | Technologies |
 | --- | --- |
-| Software engineering | Python 3.11+, Pydantic, pytest, Ruff, mypy |
+| Software engineering | Python 3.11+ (CI and Render use 3.14), Pydantic, pytest, Ruff, mypy |
 | API and application | FastAPI, Uvicorn |
 | User interface | Streamlit |
 | Relational database | PostgreSQL, asyncpg |
@@ -937,13 +949,16 @@ The live end-to-end integration test requires PostgreSQL, ChromaDB, and Ollama. 
 
 ## 14. Project Status Notes
 
-`v1.1.0-rc.1` is the public showcase pre-release candidate tag. It is not a
-production certification or a claim of measured real-world RCA accuracy. The Python
-package metadata remains `0.1.0` in `pyproject.toml`.
+The current showcase includes the `v2.0.0` GitHub Actions integration feature
+set, followed by public-demo and repository-security hardening. The
+`v2.0.0` label describes the project milestone; the Python package metadata
+remains `0.1.0` in `pyproject.toml`. Neither milestone labels nor passing
+tests imply production certification or measured real-world RCA accuracy.
 
-See the [v1.1.0-rc.1 release notes](docs/Release_Notes_v1.1.0_rc1.md) for a
-GitHub release draft and the [benchmark report](docs/RCA_Benchmark.md) for
-scenario-level evidence and pending evaluation work.
+See the [v2.0.0 feature notes](docs/portfolio/GitHub_v2.0.0_Release_Notes.md),
+[Render deployment guide](docs/Deployment_Render.md), and
+[benchmark report](docs/RCA_Benchmark.md) for implementation details and
+evaluation gaps.
 
 ---
 
