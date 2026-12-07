@@ -211,3 +211,27 @@ def test_investigation_mode_dispatches_to_the_matching_api(
         ]
         assert api.agentic_calls == []
         assert "Agent Trace" not in fake_streamlit.headings
+
+
+def test_demo_mode_hides_investigation_controls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_streamlit = _FakeStreamlit("Standard RCA", "")
+    banners: list[str] = []
+    monkeypatch.setattr(investigation, "st", fake_streamlit)
+    monkeypatch.setattr(investigation, "is_demo_mode", lambda: True)
+    monkeypatch.setattr(
+        investigation,
+        "render_demo_mode_banner",
+        lambda message: banners.append(message),
+    )
+    monkeypatch.setattr(
+        investigation,
+        "get_api_client",
+        lambda: pytest.fail("Demo investigation page must not call the API"),
+    )
+
+    investigation.render()
+
+    assert fake_streamlit.headings == []
+    assert len(banners) == 1

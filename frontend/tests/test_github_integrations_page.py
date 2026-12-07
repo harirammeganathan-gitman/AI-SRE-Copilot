@@ -35,6 +35,7 @@ class _FakeStreamlit:
     def __init__(self) -> None:
         self.headings: list[str] = []
         self.metrics: list[tuple[str, str]] = []
+        self.messages: list[str] = []
         self.values = {
             "Repository (owner/name)": "acme/payments",
             "Workflow": "CI",
@@ -78,9 +79,8 @@ class _FakeStreamlit:
     def dataframe(*_: Any, **__: Any) -> None:
         return None
 
-    @staticmethod
-    def info(_: str) -> None:
-        return None
+    def info(self, value: str) -> None:
+        self.messages.append(value)
 
     @staticmethod
     def success(_: str) -> None:
@@ -130,3 +130,21 @@ def test_github_integrations_page_submits_manual_failure_import(
     assert api.imported["conclusion"] == "failure"
     assert api.imported["log_snippet"] == "AssertionError: expected 200, got 500"
     assert "GitHub Integrations" in fake_streamlit.headings
+
+
+def test_demo_mode_keeps_manual_github_import_available(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_streamlit = _FakeStreamlit()
+    api = _FakeApi()
+    monkeypatch.setattr(github_integrations, "st", fake_streamlit)
+    monkeypatch.setattr(github_integrations, "get_api_client", lambda: api)
+    monkeypatch.setattr(github_integrations, "is_demo_mode", lambda: True)
+    monkeypatch.setattr(github_integrations, "render_demo_mode_banner", lambda _: None)
+
+    with pytest.raises(_Rerun):
+        github_integrations.render()
+
+    assert api.imported is not None
+    assert api.imported["repository"] == "acme/payments"
+    assert "Manual Investigation" not in fake_streamlit.headings

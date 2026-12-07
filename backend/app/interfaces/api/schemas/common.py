@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,4 +20,5 @@ class ErrorResponse(ApiSchema):
 
 class HealthResponse(ApiSchema):
     status: str
+    deployment_mode: Literal["full", "demo"] = "full"
     checks: dict[str, bool] = Field(default_factory=dict)

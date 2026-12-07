@@ -101,7 +101,7 @@ async def build_runtime_resources(settings: Settings) -> RuntimeResources:
         )
         github_workflow_repository = PostgresGitHubWorkflowRepository(postgres_pool)
 
-    if settings.ollama_base_url is not None:
+    if settings.deployment_mode == "full" and settings.ollama_base_url is not None:
         ollama_http_client = httpx.AsyncClient(
             base_url=str(settings.ollama_base_url).rstrip("/"),
             timeout=httpx.Timeout(settings.rca_timeout_seconds, connect=5.0),
@@ -116,7 +116,7 @@ async def build_runtime_resources(settings: Settings) -> RuntimeResources:
         )
 
     chroma_client: chromadb.api.ClientAPI | None = None
-    if settings.chroma_url is not None:
+    if settings.deployment_mode == "full" and settings.chroma_url is not None:
         chroma_url = urlsplit(str(settings.chroma_url))
         chroma_client = chromadb.HttpClient(
             host=chroma_url.hostname or "",

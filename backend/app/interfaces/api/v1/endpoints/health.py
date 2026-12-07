@@ -10,8 +10,10 @@ router = APIRouter(tags=["health"])
 
 
 @router.get("/health/live", response_model=HealthResponse)
-async def liveness() -> HealthResponse:
-    return HealthResponse(status="ok")
+async def liveness(
+    container: Annotated[ServiceContainer, Depends(get_container)],
+) -> HealthResponse:
+    return HealthResponse(status="ok", deployment_mode=container.deployment_mode)
 
 
 @router.get(
@@ -27,4 +29,8 @@ async def readiness(
     is_ready = all(checks.values())
     if not is_ready:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-    return HealthResponse(status="ready" if is_ready else "not_ready", checks=checks)
+    return HealthResponse(
+        status="ready" if is_ready else "not_ready",
+        deployment_mode=container.deployment_mode,
+        checks=checks,
+    )

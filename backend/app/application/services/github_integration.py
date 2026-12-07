@@ -65,11 +65,12 @@ class DefaultGitHubIntegrationService:
         self,
         repository: GitHubWorkflowRepository,
         incident_service: IncidentService,
-        document_ingestion: DocumentIngestionService,
+        document_ingestion: DocumentIngestionService | None,
         *,
         auto_investigate: bool = False,
         investigation_runner: AgenticInvestigationRunner | None = None,
         log_provider: GitHubActionsLogProvider | None = None,
+        investigation_enabled: bool = True,
     ) -> None:
         self._repository = repository
         self._incident_service = incident_service
@@ -77,6 +78,7 @@ class DefaultGitHubIntegrationService:
         self._auto_investigate = auto_investigate
         self._investigation_runner = investigation_runner
         self._log_provider = log_provider
+        self._investigation_enabled = investigation_enabled
 
     async def import_workflow(
         self,
@@ -184,7 +186,19 @@ class DefaultGitHubIntegrationService:
             else command.auto_investigate
         )
         if should_investigate and run.investigation_status != "succeeded":
-            run = await self._run_investigation(run)
+            if self._investigation_enabled:
+                run = await self._run_investigation(run)
+            else:
+                logger.info(
+                    "github_workflow_investigation_skipped",
+                    extra={
+                        "event_fields": {
+                            "repository": run.repository,
+                            "run_id": run.run_id,
+                            "reason": "demo_mode",
+                        }
+                    },
+                )
 
         return self._result(run, incident.incident_number, created)
 
@@ -196,6 +210,10 @@ class DefaultGitHubIntegrationService:
         run = await self._repository.get_run(repository, run_id)
         if run is None:
             raise ResourceNotFoundError("GitHub workflow run was not found")
+        if not self._investigation_enabled:
+            raise ServiceUnavailableError(
+                "GitHub workflow investigation is disabled in demo mode"
+            )
         incident = await self._incident_service.get_by_id(run.incident_id)
         if run.investigation_status == "succeeded":
             return self._result(run, incident.incident_number, False)
@@ -211,6 +229,10 @@ class DefaultGitHubIntegrationService:
         return await self._repository.get_metrics()
 
     async def _run_investigation(self, run: GitHubWorkflowRun) -> GitHubWorkflowRun:
+        if not self._investigation_enabled:
+            raise ServiceUnavailableError(
+                "GitHub workflow investigation is disabled in demo mode"
+            )
         if self._investigation_runner is None:
             raise ServiceUnavailableError(
                 "Agentic investigation service is not configured"
@@ -273,6 +295,19 @@ class DefaultGitHubIntegrationService:
         command: GitHubWorkflowImportCommand,
         failure: GitHubWorkflowFailure,
     ) -> None:
+        if self._document_ingestion is None:
+            logger.info(
+                "github_failure_evidence_indexing_skipped",
+                extra={
+                    "event_fields": {
+                        "repository": command.repository,
+                        "run_id": command.run_id,
+                        "failure_key": failure.failure_key,
+                        "reason": "document_ingestion_unavailable",
+                    }
+                },
+            )
+            return
         content = "\n".join(
             (
                 f"GitHub Actions {command.event_type} failure",

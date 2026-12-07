@@ -121,17 +121,22 @@ def build_container(
     if (
         github_workflow_repository is not None
         and incident_service is not None
-        and ingestion_service is not None
+        and (ingestion_service is not None or settings.deployment_mode == "demo")
     ):
         github_integration_service = DefaultGitHubIntegrationService(
             github_workflow_repository,
             incident_service,
             ingestion_service,
-            auto_investigate=settings.github_auto_investigate,
+            auto_investigate=(
+                settings.github_auto_investigate
+                and settings.deployment_mode == "full"
+            ),
             investigation_runner=agentic_investigation,
             log_provider=github_log_provider,
+            investigation_enabled=settings.deployment_mode == "full",
         )
     return ServiceContainer(
+        deployment_mode=settings.deployment_mode,
         document_ingestion=ingestion_service,
         rag=rag_service,
         rca=rca_service,

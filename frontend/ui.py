@@ -23,6 +23,15 @@ def get_api_client() -> ApiClient:
     )
 
 
+def is_demo_mode() -> bool:
+    return get_settings().deployment_mode == "demo"
+
+
+def render_demo_mode_banner(message: str) -> None:
+    if is_demo_mode():
+        st.info(f"Running in Demo Mode — {message}")
+
+
 def _rca_request_timeout_seconds(settings: Settings) -> float:
     retry_delay = settings.rca_retry_backoff_seconds * sum(
         2**attempt for attempt in range(settings.rca_max_attempts - 1)

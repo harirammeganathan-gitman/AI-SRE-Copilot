@@ -6,18 +6,29 @@ from typing import Any
 import streamlit as st
 
 from frontend.api_client import ApiClientError
-from frontend.ui import get_api_client, show_api_error
+from frontend.ui import (
+    get_api_client,
+    is_demo_mode,
+    render_demo_mode_banner,
+    show_api_error,
+)
 
 
 def render() -> None:
+    demo_mode = is_demo_mode()
     st.title("GitHub Integrations")
     st.caption(
-        "Import failed Actions runs, persist their failure details as incident "
-        "evidence, and invoke the existing investigation workflow."
+        "Import failed Actions runs, persist their failure details, and invoke "
+        "the existing investigation workflow."
     )
+    if demo_mode:
+        render_demo_mode_banner(
+            "Workflow imports and incident tracking remain available; evidence "
+            "indexing and RCA investigation are disabled."
+        )
     api = get_api_client()
     _render_metrics(api)
-    _render_import_form(api)
+    _render_import_form(api, demo_mode=demo_mode)
 
     st.subheader("Workflow Run History")
     try:
@@ -38,7 +49,10 @@ def render() -> None:
             use_container_width=True,
         )
         _render_failure_details(runs)
-        _render_manual_investigation(api, runs)
+        if demo_mode:
+            st.info("Manual and automatic RCA investigations are disabled in demo mode.")
+        else:
+            _render_manual_investigation(api, runs)
     else:
         st.info("No GitHub Actions failures have been imported.")
 
@@ -92,13 +106,21 @@ def _render_metrics(api: Any) -> None:
         columns[index % 4].metric(label, display)
 
 
-def _render_import_form(api: Any) -> None:
+def _render_import_form(api: Any, *, demo_mode: bool = False) -> None:
     st.subheader("Manual Workflow Failure Import")
-    st.caption(
-        "Webhook events require AI_SRE_GITHUB_WEBHOOK_SECRET. Configure "
-        "AI_SRE_GITHUB_TOKEN to retrieve Actions job logs. Auto-investigation "
-        "is off by default; use the manual action below or enable it in backend settings."
-    )
+    if demo_mode:
+        st.caption(
+            "Webhook events require AI_SRE_GITHUB_WEBHOOK_SECRET. Configure "
+            "AI_SRE_GITHUB_TOKEN to retrieve Actions job logs. Imports create "
+            "database-backed incidents and retain failure details, but do not "
+            "index evidence or run investigations."
+        )
+    else:
+        st.caption(
+            "Webhook events require AI_SRE_GITHUB_WEBHOOK_SECRET. Configure "
+            "AI_SRE_GITHUB_TOKEN to retrieve Actions job logs. Auto-investigation "
+            "is off by default; use the manual action below or enable it in backend settings."
+        )
     with st.form("github-workflow-import"):
         first, second = st.columns(2)
         repository = first.text_input("Repository (owner/name)")

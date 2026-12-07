@@ -3,7 +3,9 @@ import streamlit as st
 from frontend.api_client import ApiClientError
 from frontend.ui import (
     get_api_client,
+    is_demo_mode,
     render_agentic_investigation,
+    render_demo_mode_banner,
     render_rca_report,
     render_sources,
     show_api_error,
@@ -13,6 +15,12 @@ from frontend.ui import (
 def render() -> None:
     st.title("Incident investigation")
     st.caption("Search retrieved evidence or generate a cited root-cause analysis.")
+    if is_demo_mode():
+        render_demo_mode_banner(
+            "Knowledge-base search, RCA generation, and multi-agent investigations "
+            "require full deployment mode."
+        )
+        return
     st.session_state.setdefault("investigation_question", "Why did production fail?")
     api = get_api_client()
 

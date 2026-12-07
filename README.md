@@ -264,12 +264,14 @@ non-success runs/jobs are imported. Manual imports use
 failure message, and relevant log snippet.
 
 Each workflow run maps idempotently to one P3 incident. Failures are stored in
-`github_workflow_runs` and `github_workflow_failures`; failure context is also
-ingested as incident-scoped log evidence through the existing PostgreSQL,
-embedding, and ChromaDB path. Configure `AI_SRE_GITHUB_TOKEN` with read access
-to Actions to retrieve failed job logs from GitHub. Sensitive token-like
-values and common credential assignments are redacted before evidence is
-persisted. Do not put credentials in manual log snippets.
+`github_workflow_runs` and `github_workflow_failures`; in full deployment,
+failure context is also ingested as incident-scoped log evidence through the
+existing PostgreSQL, embedding, and ChromaDB path. Demo deployment retains the
+workflow and failure records but skips vector indexing. Configure
+`AI_SRE_GITHUB_TOKEN` with read access to Actions to retrieve failed job logs
+from GitHub. Sensitive token-like values and common credential assignments are
+redacted before evidence is persisted. Do not put credentials in manual log
+snippets.
 
 Auto-investigation is off by default. Set `AI_SRE_GITHUB_AUTO_INVESTIGATE=true`
 to invoke the existing LangGraph workflow on import, or use **Investigate
@@ -813,17 +815,19 @@ Copy-Item .env.example .env
 
 Provision a PostgreSQL database and dedicated user using your preferred local tooling. Keep connection details in local-only configuration; do not put credentials or configuration assignments in this README.
 
-Apply migrations **001–008 in order**. With `psql` installed, the following commands prompt for the database password when needed:
+Apply the numbered migrations in order using the migration runner. It loads
+`AI_SRE_DATABASE_URL` from the process environment or local `.env`, tracks
+successful migrations in `schema_migrations`, and supports migrations 001–010:
 
 ```powershell
-Get-ChildItem database\postgres\migrations\*.sql |
-  Sort-Object Name |
-  ForEach-Object {
-    psql -h localhost -U ai_sre_copilot -d ai_sre_copilot -f $_.FullName
-  }
+python scripts\run_migrations.py
 ```
 
-The startup helper expects the PostgreSQL container to exist; it can start a stopped container but does not create the database or apply migrations.
+The runner is intended for a fresh database. If migrations were already
+applied manually, verify the existing schema and baseline migration history
+before using it. The startup helper expects the PostgreSQL container to exist;
+it can start a stopped container but does not create the database or apply
+migrations.
 
 ### 3. Configure ChromaDB and Ollama
 
@@ -849,6 +853,24 @@ Start ChromaDB in another terminal if not using the project startup helper:
 ```
 
 ### 4. Run the application
+
+For Render deployment instructions, see
+[docs/Deployment_Render.md](docs/Deployment_Render.md).
+
+#### Demo deployment
+
+The Render Blueprint uses `AI_SRE_DEPLOYMENT_MODE=demo` and needs only FastAPI,
+Streamlit, and PostgreSQL. Incident and corpus management, GitHub failure
+imports, review APIs, and evaluation metrics remain available. ChromaDB- and
+Ollama-dependent log indexing, RAG, and RCA investigation are disabled; the UI
+displays this mode and retains incident creation and GitHub imports. Review and
+evaluation pages can be empty on a new database until report/review records
+exist.
+
+For a full AI deployment, use `AI_SRE_DEPLOYMENT_MODE=full` on both services
+and configure reachable `AI_SRE_CHROMA_URL` and `AI_SRE_OLLAMA_BASE_URL`
+endpoints on the API. See the [Render deployment guide](docs/Deployment_Render.md)
+for service setup, environment variables, health checks, and remaining risks.
 
 For the local Windows setup, the helper starts available services and opens separate windows for logs:
 

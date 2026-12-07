@@ -124,6 +124,7 @@ class _MemoryDocumentIngestion:
 def _integration(
     *,
     secret: str | None = None,
+    demo_mode: bool = False,
 ) -> tuple[
     FastAPI,
     _MemoryGitHubRepository,
@@ -136,16 +137,24 @@ def _integration(
     service = DefaultGitHubIntegrationService(
         github_repository,
         incidents,
-        document_ingestion,
+        None if demo_mode else document_ingestion,
+        investigation_enabled=not demo_mode,
     )
     settings = Settings(
         _env_file=None,  # type: ignore[call-arg]
         environment="test",
+        deployment_mode="demo" if demo_mode else "full",
         allowed_hosts=["testserver"],
         github_webhook_secret=secret,
     )
     return (
-        create_app(settings, ServiceContainer(github_integration=service)),
+        create_app(
+            settings,
+            ServiceContainer(
+                deployment_mode="demo" if demo_mode else "full",
+                github_integration=service,
+            ),
+        ),
         github_repository,
         document_ingestion,
         incidents,
@@ -203,6 +212,34 @@ async def test_manual_import_creates_p3_incident_and_indexes_redacted_evidence(
     assert incident.severity == IncidentSeverity.P3
     assert repository.failures[("acme/payments", 713, "job-10")].failure_message == (
         "Tests failed; API token=[REDACTED]"
+    )
+
+
+async def test_demo_import_persists_failures_without_indexing_or_investigating(
+    client: AsyncClient,
+    app: FastAPI,
+) -> None:
+    api, repository, documents, _ = _integration(demo_mode=True)
+    app.state.container = api.state.container
+    app.state.settings = api.state.settings
+
+    imported = await client.post(
+        "/api/v1/integrations/github/import",
+        json={**_import_request(), "auto_investigate": True},
+    )
+    investigation = await client.post(
+        "/api/v1/integrations/github/runs/713/investigate",
+        params={"repository": "acme/payments"},
+    )
+
+    assert imported.status_code == 201
+    assert imported.json()["investigation_status"] == "not_requested"
+    assert len(repository.failures) == 1
+    assert documents.documents == []
+    assert investigation.status_code == 503
+    assert (
+        investigation.json()["error"]["message"]
+        == "GitHub workflow investigation is disabled in demo mode"
     )
 
 

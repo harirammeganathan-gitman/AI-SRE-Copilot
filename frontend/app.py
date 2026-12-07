@@ -10,7 +10,7 @@ from frontend.pages.incident_corpus import render as incident_corpus_page
 from frontend.pages.investigation import render as investigation_page
 from frontend.pages.reports import render as reports_page
 from frontend.pages.uploads import render as uploads_page
-from frontend.ui import get_api_client
+from frontend.ui import get_api_client, is_demo_mode, render_demo_mode_banner
 
 st.set_page_config(
     page_title="AI SRE Copilot",
@@ -37,6 +37,10 @@ st.markdown(
 with st.sidebar:
     st.title("AI SRE Copilot")
     st.caption("Incident investigation workspace")
+    if is_demo_mode():
+        render_demo_mode_banner(
+            "RAG search, log indexing, and AI investigation are disabled."
+        )
     st.divider()
     st.caption("API: " + get_api_client().base_url)
 

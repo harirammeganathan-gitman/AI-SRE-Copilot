@@ -22,6 +22,7 @@ class Settings(BaseSettings):
 
     app_name: str = "AI SRE Copilot API"
     environment: Literal["development", "test", "staging", "production"] = "development"
+    deployment_mode: Literal["full", "demo"] = "full"
     log_level: Literal["CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"] = "INFO"
     enable_api_docs: bool = False
     api_v1_prefix: str = "/api/v1"
