@@ -211,6 +211,70 @@ def test_agentic_investigation_uses_versioned_route_and_extended_timeout() -> No
     assert timeout["connect"] == 5
 
 
+def test_github_integration_methods_use_versioned_endpoints() -> None:
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"items": []})
+
+    client = _client(httpx.MockTransport(handle))
+    try:
+        client.github_integration_metrics()
+        client.github_workflow_runs(limit=10)
+        client.github_created_incidents(limit=10)
+        client.import_github_workflow(
+            {"repository": "acme/payments", "run_id": 7}
+        )
+        client.investigate_github_run(repository="acme/payments", run_id=7)
+    finally:
+        client.close()
+
+    assert [request.url.path for request in requests] == [
+        "/api/v1/integrations/github/metrics",
+        "/api/v1/integrations/github/runs",
+        "/api/v1/integrations/github/incidents",
+        "/api/v1/integrations/github/import",
+        "/api/v1/integrations/github/runs/7/investigate",
+    ]
+    assert requests[3].method == "POST"
+    assert requests[4].url.params["repository"] == "acme/payments"
+
+
+def test_rca_review_actions_metrics_and_history_use_review_routes() -> None:
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"ok": True})
+
+    client = _client(httpx.MockTransport(handle))
+    try:
+        assert client.review_rca(
+            report_id="report-1",
+            review_status="modified",
+            review_notes="Corrected root cause.",
+            optional_modified_rca={"root_cause": "New root cause"},
+        ) == {"ok": True}
+        assert client.get_rca_review_metrics() == {"ok": True}
+        assert client.list_rca_review_history("report-1") == {"ok": True}
+    finally:
+        client.close()
+
+    assert [request.method for request in requests] == ["POST", "GET", "GET"]
+    assert [request.url.path for request in requests] == [
+        "/api/v1/review-rca",
+        "/api/v1/review-rca/metrics",
+        "/api/v1/review-rca/history/report-1",
+    ]
+    assert json.loads(requests[0].content) == {
+        "report_id": "report-1",
+        "review_status": "modified",
+        "review_notes": "Corrected root cause.",
+        "optional_modified_rca": {"root_cause": "New root cause"},
+    }
+
+
 def test_rca_timeout_errors_report_the_wait_duration() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("simulated timeout", request=request)
@@ -314,3 +378,149 @@ def test_upload_and_report_history_are_incident_scoped() -> None:
     assert requests[0].url.path == "/api/v1/log-batches"
     assert b"incident-uuid" in requests[0].content
     assert requests[1].url.params["incident_id"] == "incident-uuid"
+
+
+def test_evaluation_dashboard_uses_versioned_metrics_route() -> None:
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"benchmark_metrics": {"status": "pending"}})
+
+    client = _client(httpx.MockTransport(handle))
+    try:
+        result = client.evaluation_dashboard()
+    finally:
+        client.close()
+
+    assert result == {"benchmark_metrics": {"status": "pending"}}
+    assert requests[0].method == "GET"
+    assert requests[0].url.path == "/api/v1/dashboard/evaluation"
+
+
+def test_review_intelligence_and_feedback_dataset_use_versioned_routes() -> None:
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"items": []})
+
+    client = _client(httpx.MockTransport(handle))
+    try:
+        client.review_intelligence()
+        client.review_feedback_dataset(limit=100, cursor="page-two")
+    finally:
+        client.close()
+
+    assert requests[0].url.path == "/api/v1/review-rca/intelligence"
+    assert requests[1].url.path == "/api/v1/review-rca/dataset"
+    assert dict(requests[1].url.params) == {"limit": "100", "cursor": "page-two"}
+
+
+def test_evaluation_dataset_stats_and_filters_use_versioned_routes() -> None:
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"items": []})
+
+    client = _client(httpx.MockTransport(handle))
+    try:
+        client.evaluation_dataset_stats()
+        client.evaluation_dataset(
+            search="memory",
+            approval_status="modified",
+            severity="P2",
+            category="root_cause",
+            sort_by="root_cause",
+            sort_order="asc",
+            page=2,
+            page_size=10,
+        )
+    finally:
+        client.close()
+
+    assert requests[0].url.path == "/api/v1/evaluation/stats"
+    assert requests[1].url.path == "/api/v1/evaluation/dataset"
+    assert dict(requests[1].url.params) == {
+        "search": "memory",
+        "approval_status": "modified",
+        "severity": "P2",
+        "category": "root_cause",
+        "sort_by": "root_cause",
+        "sort_order": "asc",
+        "page": "2",
+        "page_size": "10",
+    }
+
+
+def test_ground_truth_metrics_and_comparisons_use_versioned_routes() -> None:
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"items": []})
+
+    client = _client(httpx.MockTransport(handle))
+    try:
+        client.evaluation_metrics()
+        client.evaluation_comparison(limit=50, cursor="after-review")
+    finally:
+        client.close()
+
+    assert requests[0].url.path == "/api/v1/evaluation/metrics"
+    assert requests[1].url.path == "/api/v1/evaluation/comparison"
+    assert dict(requests[1].url.params) == {
+        "limit": "50",
+        "cursor": "after-review",
+    }
+
+
+def test_real_incident_corpus_uses_versioned_crud_metrics_and_import_routes() -> None:
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"items": [], "total": 0})
+
+    client = _client(httpx.MockTransport(handle))
+    payload = {"external_id": "INC-1", "title": "DNS"}
+    try:
+        client.corpus_metrics()
+        client.list_corpus(
+            search="DNS",
+            severity="P1",
+            source_name="postmortem",
+            linked=False,
+            page=2,
+            page_size=10,
+        )
+        client.create_corpus_entry(payload)
+        client.update_corpus_entry("corpus-1", payload)
+        client.import_corpus([payload])
+    finally:
+        client.close()
+
+    assert [request.method for request in requests] == [
+        "GET",
+        "GET",
+        "POST",
+        "PUT",
+        "POST",
+    ]
+    assert [request.url.path for request in requests] == [
+        "/api/v1/corpus/metrics",
+        "/api/v1/corpus",
+        "/api/v1/corpus",
+        "/api/v1/corpus/corpus-1",
+        "/api/v1/corpus/import",
+    ]
+    assert dict(requests[1].url.params) == {
+        "search": "DNS",
+        "severity": "P1",
+        "source_name": "postmortem",
+        "linked": "false",
+        "page": "2",
+        "page_size": "10",
+    }
+    assert json.loads(requests[-1].content) == {"items": [payload]}

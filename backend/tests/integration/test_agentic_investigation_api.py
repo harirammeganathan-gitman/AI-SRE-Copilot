@@ -8,6 +8,7 @@ from httpx import ASGITransport, AsyncClient
 from backend.app.application.container import ServiceContainer
 from backend.app.application.dto.incident import CreateIncidentCommand
 from backend.app.application.dto.investigation import (
+    AgentFinding,
     AgenticInvestigationResult,
     AgenticValidationResult,
 )
@@ -73,7 +74,8 @@ class FakeAgenticInvestigationService:
             agent_trace=(
                 "Supervisor started",
                 "Retriever found 1 chunk",
-                "Analyzer detected DNS Resolution Failure",
+                "Supervisor selected: DNS Agent",
+                "DNS Agent completed: Matched retrieved evidence: DNS lookup failed [chunk-1]",
                 "RCA Agent generated a draft",
                 "Validator passed",
                 "Supervisor finalized the investigation",
@@ -84,6 +86,25 @@ class FakeAgenticInvestigationService:
                 consistency_score=90,
                 attempts=1,
                 failed_rules=(),
+            ),
+            participating_agents=(
+                "Supervisor Agent",
+                "Retriever Agent",
+                "DNS Agent",
+                "RCA Agent",
+                "Validator Agent",
+            ),
+            agent_findings=(
+                AgentFinding(
+                    agent="DNS Agent",
+                    finding="Matched retrieved evidence: DNS lookup failed",
+                    source_id="chunk-1",
+                ),
+            ),
+            detected_patterns=("DNS Resolution Failure",),
+            routing_decision="Selected specialists: DNS Agent.",
+            investigation_summary=(
+                "Investigation finalized with root cause: DNS Resolution Failure."
             ),
         )
 
@@ -125,6 +146,23 @@ async def test_agentic_investigation_endpoint_returns_rca_trace_and_validation()
         "attempts": 1,
         "failed_rules": [],
     }
+    assert body["participating_agents"] == [
+        "Supervisor Agent",
+        "Retriever Agent",
+        "DNS Agent",
+        "RCA Agent",
+        "Validator Agent",
+    ]
+    assert body["agent_findings"] == [
+        {
+            "agent": "DNS Agent",
+            "finding": "Matched retrieved evidence: DNS lookup failed",
+            "source_id": "chunk-1",
+        }
+    ]
+    assert body["detected_patterns"] == ["DNS Resolution Failure"]
+    assert body["routing_decision"] == "Selected specialists: DNS Agent."
+    assert body["investigation_summary"].startswith("Investigation finalized")
     assert incidents.requested_ids == [incident_id]
     assert investigation.commands == [
         GenerateRcaCommand(

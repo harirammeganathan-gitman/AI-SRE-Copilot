@@ -197,10 +197,13 @@ async def test_agentic_graph_runs_rca_pipeline_and_traces_handoffs(
     assert len(chat.prompts) == 1
     assert result.agent_trace[0] == "Supervisor started"
     assert result.agent_trace[1] == "Retriever found 1 chunk"
-    assert result.agent_trace[2].startswith("Analyzer detected ")
-    assert result.agent_trace[3] == "RCA Agent generated a draft"
-    assert result.agent_trace[4] == "Validator passed"
-    assert result.agent_trace[5] == "Supervisor finalized the investigation"
+    assert result.agent_trace[2].startswith("Supervisor selected: ")
+    assert result.agent_trace[3].startswith(
+        ("DNS Agent completed:", "Storage Agent completed:", "Kubernetes Agent completed:")
+    )
+    assert result.agent_trace[4] == "RCA Agent generated a draft"
+    assert result.agent_trace[5] == "Validator passed"
+    assert result.agent_trace[6] == "Supervisor finalized the investigation"
 
 
 @pytest.mark.anyio
@@ -239,11 +242,13 @@ async def test_agentic_graph_retries_validator_rejection_with_supervisor_handoff
     )
 
     assert result.report.degraded is False
+    assert result.report.root_cause == "DNS Resolution Failure"
+    assert "DNS Agent" in result.participating_agents
     assert result.validation_result.passed is True
     assert result.validation_result.attempts == 2
     assert [attempt.attempt for attempt in result.report.validation_audit] == [1, 2]
-    assert "Validator rejected attempt 1" in result.agent_trace[4]
-    assert result.agent_trace[6] == "Validator passed"
+    assert "Validator rejected attempt 1" in result.agent_trace[5]
+    assert result.agent_trace[7] == "Validator passed"
     assert "previous response failed" in chat.prompts[1]
 
 
@@ -306,6 +311,13 @@ async def test_agentic_graph_returns_conservative_result_without_retrieved_evide
     assert chat.prompts == []
     assert result.agent_trace[1] == "Retriever found 0 chunks"
     assert result.agent_trace[-2] == "Validator passed the conservative no-evidence result"
+    assert result.agent_findings == ()
+    assert result.participating_agents == (
+        "Supervisor Agent",
+        "Retriever Agent",
+        "RCA Agent",
+        "Validator Agent",
+    )
 
 
 @pytest.mark.anyio
@@ -335,3 +347,211 @@ async def test_agentic_graph_falls_back_after_generation_timeout() -> None:
         "generation.retryable_failure"
     )
     assert any("RCA Agent attempt 1 failed" in item for item in result.agent_trace)
+
+
+@pytest.mark.parametrize(
+    ("excerpt", "root_cause", "specialist"),
+    [
+        (
+            "DNS lookup failed. Service unavailable. Requests failed.",
+            "DNS Resolution Failure",
+            "DNS Agent",
+        ),
+        (
+            "Disk usage exceeds 90%. No space left on device. "
+            "Service unavailable. Requests failed.",
+            "Disk Capacity Exhaustion",
+            "Storage Agent",
+        ),
+        (
+            "OOMKilled. Service unavailable. Requests failed.",
+            "Memory Exhaustion",
+            "Memory Agent",
+        ),
+        (
+            "CrashLoopBackOff. Service unavailable. Requests failed.",
+            "Container Crash Loop",
+            "Kubernetes Agent",
+        ),
+        (
+            "SSL certificate expired. Service unavailable. Requests failed.",
+            "Expired SSL Certificate",
+            "Security Agent",
+        ),
+        (
+            "Connection refused. Service unavailable. Requests failed.",
+            "Connection refused",
+            "Network Agent",
+        ),
+        (
+            "pytest test suite failed during the build.",
+            "CI test suite failure",
+            "CI/CD Agent",
+        ),
+        (
+            "Docker build failed while creating the production image.",
+            "Docker image build failure",
+            "CI/CD Agent",
+        ),
+        (
+            "Deployment failed during rollout.",
+            "Deployment failure",
+            "CI/CD Agent",
+        ),
+    ],
+)
+@pytest.mark.anyio
+async def test_supervisor_routes_to_matching_specialist_agent(
+    excerpt: str,
+    root_cause: str,
+    specialist: str,
+) -> None:
+    source = _source(excerpt)
+    rag = FakeRagService(source)
+    chat = FakeChatGenerator(
+        [
+            _response(
+                source.chunk_id,
+                root_cause=root_cause,
+                impact="Service unavailable",
+                consequence="Requests failed.",
+                symptom=excerpt.split(".")[0] + ".",
+            )
+        ]
+    )
+    service = AgenticInvestigationService(
+        DefaultRcaGenerationService(
+            rag,
+            chat,
+            timeout_seconds=1,
+            max_attempts=1,
+            retry_backoff_seconds=0,
+        ),
+        max_attempts=1,
+    )
+
+    result = await service.investigate(
+        GenerateRcaCommand(incident_id=uuid4(), question="Investigate the incident")
+    )
+
+    assert specialist in result.participating_agents
+    assert result.agent_findings
+    assert all(finding.agent == specialist for finding in result.agent_findings)
+    assert all(finding.source_id == source.chunk_id for finding in result.agent_findings)
+    assert specialist in result.routing_decision
+    assert any(step.startswith(f"{specialist} completed:") for step in result.agent_trace)
+    assert result.validation_result.passed is True
+
+
+@pytest.mark.anyio
+async def test_supervisor_routes_to_multiple_specialists_in_deterministic_order() -> None:
+    class RecordingEvaluationRepository:
+        def __init__(self) -> None:
+            self.records: list[dict[str, object]] = []
+
+        async def record_investigation(self, **record: object) -> None:
+            self.records.append(record)
+
+    source = _source(
+        "DNS lookup failed. CrashLoopBackOff. Service unavailable. Requests failed."
+    )
+    chat = FakeChatGenerator(
+        [
+            _response(
+                source.chunk_id,
+                root_cause="DNS Resolution Failure",
+                impact="Service unavailable",
+                consequence="Requests failed.",
+                symptom="DNS lookup failed.",
+            )
+        ]
+    )
+    evaluation_repository = RecordingEvaluationRepository()
+    service = AgenticInvestigationService(
+        DefaultRcaGenerationService(
+            FakeRagService(source),
+            chat,
+            timeout_seconds=1,
+            max_attempts=1,
+            retry_backoff_seconds=0,
+        ),
+        max_attempts=1,
+        evaluation_repository=evaluation_repository,
+    )
+
+    result = await service.investigate(
+        GenerateRcaCommand(incident_id=uuid4(), question="Investigate the incident")
+    )
+
+    assert result.participating_agents == (
+        "Supervisor Agent",
+        "Retriever Agent",
+        "DNS Agent",
+        "Kubernetes Agent",
+        "RCA Agent",
+        "Validator Agent",
+    )
+    assert [finding.agent for finding in result.agent_findings] == [
+        "DNS Agent",
+        "Kubernetes Agent",
+    ]
+    completed_agents = [
+        step.split(" completed:", 1)[0]
+        for step in result.agent_trace
+        if " completed:" in step
+    ]
+    assert completed_agents == [
+        "DNS Agent",
+        "Kubernetes Agent",
+    ]
+    assert result.validation_result.passed is True
+    assert evaluation_repository.records[0]["report_id"] == result.report.report_id
+    assert evaluation_repository.records[0]["participating_agents"] == (
+        result.participating_agents
+    )
+
+
+@pytest.mark.anyio
+async def test_supervisor_routes_cicd_agent_alongside_network_agent() -> None:
+    source = _source(
+        "Connection timed out. pytest tests failed. Service unavailable. "
+        "Requests failed."
+    )
+    chat = FakeChatGenerator(
+        [
+            _response(
+                source.chunk_id,
+                root_cause="Test suite failure",
+                impact="Service unavailable",
+                consequence="Requests failed.",
+                symptom="Connection timed out.",
+            )
+        ]
+    )
+    service = AgenticInvestigationService(
+        DefaultRcaGenerationService(
+            FakeRagService(source),
+            chat,
+            timeout_seconds=1,
+            max_attempts=1,
+            retry_backoff_seconds=0,
+        ),
+        max_attempts=1,
+    )
+
+    result = await service.investigate(
+        GenerateRcaCommand(incident_id=uuid4(), question="Investigate the failed workflow")
+    )
+
+    assert result.participating_agents == (
+        "Supervisor Agent",
+        "Retriever Agent",
+        "Network Agent",
+        "CI/CD Agent",
+        "RCA Agent",
+        "Validator Agent",
+    )
+    assert [finding.agent for finding in result.agent_findings] == [
+        "Network Agent",
+        "CI/CD Agent",
+    ]

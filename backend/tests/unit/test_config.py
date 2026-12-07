@@ -44,6 +44,22 @@ def test_secret_settings_use_masked_secret_type() -> None:
     assert "secret" not in repr(settings.database_url)
 
 
+def test_github_integration_secrets_must_not_be_blank_and_auto_mode_defaults_off() -> None:
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+
+    assert settings.github_auto_investigate is False
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            github_webhook_secret="   ",
+        )
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            github_token="",
+        )
+
+
 def test_example_environment_file_is_valid() -> None:
     settings = Settings(_env_file=".env.example")  # type: ignore[call-arg]
 
@@ -54,6 +70,7 @@ def test_example_environment_file_is_valid() -> None:
     assert settings.top_k_rerank == 5
     assert settings.ollama_chat_model == "llama3.1"
     assert settings.rca_max_attempts == 3
+    assert settings.github_auto_investigate is False
 
 
 def test_rag_rerank_limit_must_not_exceed_retrieval_limit() -> None:

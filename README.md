@@ -2,7 +2,7 @@
 
 ## Enterprise AI-Powered Incident Investigation and Root Cause Analysis Platform
 
-**Release:** `v1.1.0-rc.1` - **Release Candidate**
+**Release:** `v2.0.0` - **GitHub Actions Incident Integration**
 
 AI SRE Copilot is a portfolio-grade platform for turning operational logs into searchable, source-grounded incident investigations. It combines conventional backend engineering and persistence with local LLM inference, vector retrieval, explicit validation, and an operator-facing dashboard.
 
@@ -17,7 +17,14 @@ AI SRE Copilot is a portfolio-grade platform for turning operational logs into s
 | Benchmark Harness | Implemented |
 | Validation Layer | Implemented |
 | Audit Trail | Implemented |
-| LangGraph Workflow | Implemented opt-in prototype |
+| LangGraph Workflow | Implemented dynamic opt-in prototype |
+| Human RCA Review | Implemented review actions, audit history, and metrics |
+| Evaluation Dashboard | Implemented aggregated RCA, review, quality, LangGraph, benchmark-status, and audit metrics |
+| Review Intelligence | Implemented generated-vs-reviewed comparisons, trends, correction metrics, and JSONL feedback export |
+| Evaluation Dataset | Implemented searchable, filterable, sortable review dataset with pagination, metrics, and JSON/JSONL/CSV export |
+| Ground Truth Evaluation | Implemented reviewer-grounded RCA accuracy, category scorecards, comparison records, and weekly trends |
+| Real Incident Corpus | Implemented labelled-incident CRUD, search, JSON/JSONL/CSV import, RCA comparisons, and corpus accuracy metrics |
+| GitHub Actions Integration | Implemented signed workflow webhooks, manual failure import, incident/evidence creation, optional investigation, CI/CD routing, and review metrics |
 | Release Status | Pre-Release Candidate |
 | Production Status | Not Production Ready |
 | Real-Corpus Evaluation | Pending |
@@ -37,7 +44,19 @@ AI SRE Copilot is a portfolio-grade platform for turning operational logs into s
 - **SRE Domain Modeling:** root cause, symptom, impact, consequence, severity, and incident evidence.
 - **LLMOps:** local Ollama model integration and observable model-validation outcomes; production model operations remain future work.
 
-For detailed design and release documentation, see [Architecture](docs/Architecture.md), [RCA Engine](docs/RCA_Engine.md), [RCA Benchmark](docs/RCA_Benchmark.md), [Known Limitations](docs/Known_Limitations.md), [Roadmap](docs/Roadmap.md), and the [v1.2.0 LangGraph design](docs/LangGraph_Investigation_Design.md). Reviewer materials: [walkthrough](docs/Reviewer_Walkthrough.md), [demo dataset](docs/Demo_Dataset.md), [agentic investigation demo](docs/Agentic_Investigation_Demo.md), [architecture diagrams](docs/Architecture_Diagrams.md), [demo script](docs/Demo_Script.md), [capabilities](docs/Capabilities.md), [reviewer summary](docs/Reviewer_Summary.md), [screenshot checklist](docs/Screenshot_Checklist.md), and [submission summary](docs/Submission_Summary.md).
+For detailed design and release documentation, see [Architecture](docs/Architecture.md), [Evaluation Dashboard](docs/Evaluation_Dashboard.md), [RCA Engine](docs/RCA_Engine.md), [RCA Benchmark](docs/RCA_Benchmark.md), [Known Limitations](docs/Known_Limitations.md), [Roadmap](docs/Roadmap.md), and the [v1.2.0 LangGraph design](docs/LangGraph_Investigation_Design.md). Reviewer materials: [walkthrough](docs/Reviewer_Walkthrough.md), [demo dataset](docs/Demo_Dataset.md), [agentic investigation demo](docs/Agentic_Investigation_Demo.md), [architecture diagrams](docs/Architecture_Diagrams.md), [demo script](docs/Demo_Script.md), [capabilities](docs/Capabilities.md), [reviewer summary](docs/Reviewer_Summary.md), [screenshot checklist](docs/Screenshot_Checklist.md), and [submission summary](docs/Submission_Summary.md).
+
+### Portfolio Showcase
+
+The [portfolio package](docs/portfolio/Case_Study.md) includes a case study,
+[system design](docs/portfolio/System_Design.md), [technical blog
+draft](docs/portfolio/Technical_Blog_Draft.md), [interview preparation
+guide](docs/portfolio/Interview_Preparation_Guide.md), [v2.0.0 release
+notes](docs/portfolio/GitHub_v2.0.0_Release_Notes.md),
+[architecture summary](docs/portfolio/Architecture_Summary.md), and [key
+engineering decisions](docs/portfolio/Key_Engineering_Decisions.md). These
+materials are written for technical and hiring audiences and distinguish
+implemented behavior from unmeasured quality or production-readiness claims.
 
 ## Why This Project Is Different
 
@@ -47,7 +66,7 @@ For detailed design and release documentation, see [Architecture](docs/Architect
 | **Validation** | Often returns generated text without a domain validation pass. | Applies structured-output, citation, evidence, and consistency validation with bounded retries and conservative fallback. |
 | **Audit Trail** | Conversation history primarily records messages. | Persists RCA validation attempts, failed rules, rejection reasons, and support details for report review. |
 | **Benchmark Harness** | Qualitative examples may be used for demonstrations. | Includes deterministic scenario regressions, while explicitly separating fixture results from unmeasured real-corpus accuracy. |
-| **LangGraph** | Conversation turns are the primary interaction model. | An opt-in `StateGraph` coordinates bounded retrieval, analysis, RCA, and validation handoffs and returns a human-readable trace. |
+| **LangGraph** | Conversation turns are the primary interaction model. | An opt-in `StateGraph` routes retrieved operational evidence to relevant specialists before the existing RCA and validation stages. |
 
 This comparison describes this project's implementation, not every chatbot.
 AI SRE Copilot is still a portfolio prototype: validation and retrieval reduce
@@ -150,7 +169,7 @@ flowchart TD
 
 | Layer | Responsibility |
 | --- | --- |
-| **Frontend** | Streamlit dashboard, log upload, incident investigation, RCA history, and report review. |
+| **Frontend** | Operations and Evaluation dashboards, log upload, incident investigation, RCA history, and report review. |
 | **Backend / API** | FastAPI endpoints, request validation, dependency wiring, health checks, and API response models. |
 | **Application** | Use-case orchestration for ingestion, retrieval, RCA generation, retries, and report queries. |
 | **Domain** | Incident, evidence, report, status, and repository contracts independent of the web framework. |
@@ -192,11 +211,219 @@ retrieval accuracy, and latency are not yet certified. See the
 | Severity classification | ✅ | Deterministic severity takes precedence; when it is unknown, a verified classifier-backed root-cause candidate may supply severity guidance. |
 | Recommendations and preventive actions | ✅ | Generated as advisory actions and grounded in supported patterns. |
 | RCA persistence and history | ✅ | Versioned reports with a cursor-paginated history API. |
-| LangGraph investigation | ✅ | Selectable from the Streamlit Investigation Mode control; calls `POST /api/v1/investigate-agentic` and displays the returned trace and investigation details. |
-| Streamlit dashboard | ✅ | Dependency status, incident investigation, uploads, and report browsing. |
+| LangGraph investigation | ✅ | Dynamically routes evidence to DNS, Storage, Memory, Kubernetes, Security, Network, and CI/CD specialists; the Streamlit page displays routing, findings, and trace. |
+| Human RCA review | ✅ | Approve, reject, or modify reports with reviewer notes; review actions and full modified snapshots are stored separately from immutable generated reports. |
+| Streamlit dashboard | ✅ | Operations and Evaluation dashboards, incident investigation, uploads, and report browsing. |
 | Validation audit trail | ✅ | Stores retry outputs, failed rules, categories, rejection reasons, and support details including support type, source quote, source ID, and validated claim. |
 
 **Operational guardrail:** The system does not execute remediation actions. Recommendations and preventive actions are suggestions for a responder to assess.
+
+### Dynamic Agent Routing (v1.2.0)
+
+The opt-in LangGraph workflow retrieves evidence once, classifies it with the
+existing root-cause classifiers, and selects zero or more specialists by
+matching patterns in the retrieved excerpts. DNS, Storage, Memory, Kubernetes,
+Security, Network, and CI/CD agents run only when their evidence patterns match;
+multiple specialists run sequentially in a deterministic order. The RCA
+generation service, validator, audit, ChromaDB retrieval, and PostgreSQL
+persistence remain authoritative and unchanged.
+
+The agentic API response now additionally includes `participating_agents`,
+source-linked `agent_findings`, classifier-backed `detected_patterns`,
+`routing_decision`, and
+`investigation_summary`. The Streamlit page renders those fields alongside the
+existing RCA, validation details, and agent trace. Specialist findings are
+evidence matches, not independently asserted root causes; the RCA validator
+continues to decide which claims can be accepted.
+
+Example trace:
+
+```text
+Supervisor started
+Retriever found 5 chunks
+Supervisor selected: DNS Agent, Kubernetes Agent
+DNS Agent completed: Matched retrieved evidence: NXDOMAIN [chunk-id]
+Kubernetes Agent completed: Matched retrieved evidence: CrashLoopBackOff [chunk-id]
+RCA Agent generated a draft
+Validator passed
+Supervisor finalized the investigation
+```
+
+See the [dynamic agent investigation design](docs/LangGraph_Investigation_Design.md)
+and [agentic investigation demo](docs/Agentic_Investigation_Demo.md).
+
+### GitHub Actions Incident Integration (v2.0.0)
+
+GitHub Actions failures can now enter the incident lifecycle through a
+`workflow_run` or `workflow_job` webhook, or through manual import. A signed
+webhook is accepted at `POST /api/v1/integrations/github/webhook`; set
+`AI_SRE_GITHUB_WEBHOOK_SECRET` to the same webhook secret configured in GitHub.
+The signature is checked against the raw request body. Only completed,
+non-success runs/jobs are imported. Manual imports use
+`POST /api/v1/integrations/github/import` and may include a failed step,
+failure message, and relevant log snippet.
+
+Each workflow run maps idempotently to one P3 incident. Failures are stored in
+`github_workflow_runs` and `github_workflow_failures`; failure context is also
+ingested as incident-scoped log evidence through the existing PostgreSQL,
+embedding, and ChromaDB path. Configure `AI_SRE_GITHUB_TOKEN` with read access
+to Actions to retrieve failed job logs from GitHub. Sensitive token-like
+values and common credential assignments are redacted before evidence is
+persisted. Do not put credentials in manual log snippets.
+
+Auto-investigation is off by default. Set `AI_SRE_GITHUB_AUTO_INVESTIGATE=true`
+to invoke the existing LangGraph workflow on import, or use **Investigate
+selected run** on the GitHub Integrations page. The new CI/CD Agent matches
+test, build, Docker build, and deployment failure evidence. It does not
+generate or validate the RCA itself; the established RCA engine and validator
+remain authoritative.
+
+The GitHub Integrations page shows repositories, workflows, run history,
+failed jobs and steps, log excerpts, created incidents, investigation status,
+and review outcomes. The Evaluation Dashboard includes GitHub-created run,
+investigation success, and human review metrics.
+
+Available endpoints:
+
+| Purpose | Endpoint |
+| --- | --- |
+| Signed GitHub workflow webhook | `POST /api/v1/integrations/github/webhook` |
+| Manual workflow failure import | `POST /api/v1/integrations/github/import` |
+| Workflow run history | `GET /api/v1/integrations/github/runs` |
+| GitHub-created incidents | `GET /api/v1/integrations/github/incidents` |
+| GitHub integration metrics | `GET /api/v1/integrations/github/metrics` |
+| Manually investigate a run | `POST /api/v1/integrations/github/runs/{run_id}/investigate?repository=owner/name` |
+
+Use the **workflow_run** and **workflow_job** event types in the GitHub webhook
+configuration. The webhook endpoint rejects unsigned or invalidly signed
+requests; unsupported event types and successful runs are acknowledged but
+ignored. A GitHub Actions read token is optional for event ingestion, but is
+required to fetch the actual job log archive; without it, structured event
+details are still indexed and the evidence explicitly records that no raw log
+was supplied.
+
+### Human-in-the-Loop RCA Review (v1.3.0)
+
+The RCA Reports page provides **Approve RCA**, **Reject RCA**, and **Modify
+RCA** actions with reviewer notes. Actions are submitted to
+`POST /api/v1/review-rca`; modification also sends `optional_modified_rca`.
+Generated `rca_reports` rows remain immutable. Each review action is appended
+to `incident_review_feedback`, and a modify action stores a complete amended
+RCA snapshot with the original evidence references. Review history is
+available from `GET /api/v1/review-rca/history/{report_id}`.
+
+The page displays approval, rejection, and modification rates from
+`GET /api/v1/review-rca/metrics`. Rates use all recorded review actions as the
+denominator; with no reviews, each rate is zero. Human modifications are
+governance records and are not revalidated or written back into the RCA engine.
+Apply migration **007** before using review endpoints.
+
+### Evaluation & Observability Dashboard (v1.4.0)
+
+The Evaluation Dashboard page reads aggregated metrics from
+`GET /api/v1/dashboard/evaluation`. It displays RCA totals, non-degraded
+validated reports, degraded reports and fallback rate; review action rates;
+confidence, severity, and root-cause distributions; LangGraph participation
+and routing; benchmark status; and validation failure and retry metrics.
+
+RCA statistics are aggregated from `rca_reports`, human review rates use all
+actions in `incident_review_feedback`, and audit metrics use
+`rca_validation_audit`. Validation failures count failed-rule audit records;
+retry frequency counts attempts beyond the first. Root-cause categories are
+the normalized RCA root-cause labels. Fallback rate is degraded reports
+divided by all reports; validated reports are completed non-degraded reports.
+
+Migration **008** adds LangGraph trace persistence. Historical agent
+participation and routing are available from the migration onward; the
+dashboard reports this tracking boundary. The RCA generation and validation
+engines remain unchanged.
+
+Participation covers all graph roles, routing frequency counts matched
+specialist selections, and a multi-agent investigation means more than one
+specialist was selected.
+
+Benchmark results are explicitly **Pending** because the repository has no
+runtime benchmark-run result source. The dashboard does not infer benchmark
+PASS/PARTIAL PASS results from production RCA validations or test outcomes;
+counts and coverage remain unavailable until such a source is configured.
+
+### Feedback Learning & Review Intelligence (v1.5.0)
+
+The Review Intelligence section compares each immutable generated report to
+its reviewer snapshot and counts root-cause, impact, consequence, severity,
+and recommendation changes. It adds most-modified root cause and severity
+views, weekly approval/modification trends, review rates, and reviewer
+correction rate (modified actions with at least one tracked field change,
+divided by all modified actions). It is analytics only: review feedback does
+not update, train, or alter the RCA generator or validator.
+
+`GET /api/v1/review-rca/intelligence` returns the analysis. Rejected RCA
+categories are the distinct evidence-claim categories attached to rejected
+reports; they are not a recorded reason for rejection. The dashboard labels
+these as categories and does not infer reviewer intent.
+
+`GET /api/v1/review-rca/dataset` exports cursor-paginated JSON records with
+`generated_rca`, `reviewed_rca`, and `approval_status`. JSONL download is
+available from the Evaluation Dashboard for the current page. Exported RCA
+content omits incident/report IDs, reviewer notes, and evidence source IDs.
+Existing `incident_review_feedback` and `rca_reports` data are reused; no
+schema migration is required.
+
+### Evaluation Dataset Management (v1.6.0)
+
+The Evaluation Dataset page turns persisted review feedback into a browsable
+evaluation set. `GET /api/v1/evaluation/dataset` supports text search, review
+status, generated severity, evidence-category filters, stable sorting, and
+page-based pagination. Records include generated and reviewed RCA snapshots,
+approval status, and review timestamp. `GET /api/v1/evaluation/stats` reports
+sample counts, action rates, top corrected root causes, and counts of changes
+by RCA field.
+
+The page exports the current filtered page as JSON, JSONL, or CSV. RCA
+snapshots omit report/incident identifiers, reviewer notes, and source IDs.
+Statistics and dataset records reuse existing PostgreSQL review/report data;
+no migration or changes to RCA generation and validation are required. The
+Evaluation Dashboard includes a dataset metrics section, and the full explorer
+is available as a separate page.
+
+### Ground Truth Evaluation Engine (v1.7.0)
+
+`GET /api/v1/evaluation/metrics` compares reviewer-approved or reviewer-
+modified RCA with immutable generated reports. Root cause, severity, impact,
+and consequence accuracies are field-level match rates. Recommendation
+acceptance measures generated recommendations retained by the reviewer.
+Overall Accuracy is the macro-average of available category scores.
+
+`GET /api/v1/evaluation/comparison` returns paginated generated/reviewed
+versions with a field-level comparison. Rejected reviews without a corrected
+RCA are included as comparison records but excluded from accuracy
+denominators; they still contribute to approval, modification, and rejection
+rates. A new Evaluation Quality page displays scorecards, category accuracy,
+modified categories, trends, and comparison records. These are retrospective
+measurements, not changes to RCA generation or validation.
+
+### Real Incident Corpus Management (v1.8.0)
+
+The Incident Corpus page manages labelled incident records independently from
+operational incidents. Create, update, browse, search, and filter records by
+severity or report linkage; store expected root cause, severity, impact, and
+consequences; and optionally link one immutable RCA report. JSON, JSONL, and
+CSV imports accept up to 500 records per batch and are committed atomically.
+
+`GET /api/v1/corpus`, `POST /api/v1/corpus`, and
+`GET /api/v1/corpus/metrics` provide browse, create, and evaluation operations.
+`PUT /api/v1/corpus/{corpus_id}` updates a record and
+`POST /api/v1/corpus/import` imports a batch. Metrics compare generated and
+latest reviewed RCA snapshots against the labelled fields. Corpus accuracy is
+the macro-average of available root-cause, severity, impact, and consequence
+match rates; missing report fields are excluded rather than counted as
+incorrect. Generated/reviewed and reviewed/ground-truth agreement are reported
+separately. No records or accuracy values are fabricated when the corpus has
+not yet been populated and linked to reports.
+
+Migration **009** adds `real_incident_corpus` and its optional report link.
+This is an evaluation read/write boundary only: it does not change RCA
+generation, validation, review history, or report persistence.
 
 ---
 
@@ -279,6 +506,9 @@ The retrieval path requests a configurable number of vector candidates (default 
 | `document_chunks` | Chunk text and source metadata, associated with a parent document. |
 | `rca_reports` | Versioned RCA result, evidence, severity, actions, and report-level validation audit. |
 | `rca_validation_audit` | Per-attempt original model output, validation category, failed rule, and rejection reason. |
+| `incident_review_feedback` | Append-only approve/reject/modify actions, reviewer notes, and optional full modified RCA snapshots. |
+| `agentic_investigation_traces` | Participating agents, routing decision, and trace for each LangGraph RCA report. |
+| `real_incident_corpus` | Curated external incident labels and optional linkage to an immutable RCA report for objective evaluation. |
 
 ### Entity relationships
 
@@ -288,6 +518,11 @@ erDiagram
     DOCUMENTS ||--o{ DOCUMENT_CHUNKS : contains
     INCIDENTS ||--o{ RCA_REPORTS : has
     RCA_REPORTS ||--o{ RCA_VALIDATION_AUDIT : records
+    INCIDENTS ||--o{ INCIDENT_REVIEW_FEEDBACK : receives
+    RCA_REPORTS ||--o{ INCIDENT_REVIEW_FEEDBACK : reviewed
+    REAL_INCIDENT_CORPUS }o--o| RCA_REPORTS : evaluates
+    INCIDENTS ||--o{ AGENTIC_INVESTIGATION_TRACES : records
+    RCA_REPORTS ||--o| AGENTIC_INVESTIGATION_TRACES : traced
 
     INCIDENTS {
         uuid incident_id PK
@@ -325,6 +560,36 @@ erDiagram
         string validation_category
         string failed_rule
         text rejection_reason
+    }
+    INCIDENT_REVIEW_FEEDBACK {
+        uuid id PK
+        uuid incident_id FK
+        uuid report_id FK
+        string review_status
+        boolean approved
+        boolean rejected
+        boolean modified
+        text review_notes
+        timestamptz reviewed_at
+        jsonb modified_rca
+    }
+    AGENTIC_INVESTIGATION_TRACES {
+        uuid report_id PK
+        uuid incident_id FK
+        jsonb participating_agents
+        jsonb agent_trace
+        text routing_decision
+        timestamptz created_at
+    }
+    REAL_INCIDENT_CORPUS {
+        uuid corpus_id PK
+        string external_id
+        string source_name
+        text expected_root_cause
+        string expected_severity
+        text expected_impact
+        jsonb expected_consequences
+        uuid report_id FK
     }
 ```
 
@@ -365,7 +630,7 @@ AI_SRE_Copilot/
 │   └── tests/                 # Backend unit and integration tests
 ├── frontend/
 │   ├── app.py                 # Streamlit entry point
-│   ├── pages/                 # Dashboard, uploads, investigation, reports
+│   ├── pages/                 # Dashboards, uploads, investigation, reports
 │   ├── ui.py                  # Shared Streamlit presentation helpers
 │   ├── api_client.py          # FastAPI client
 │   └── tests/                 # Frontend tests
@@ -421,9 +686,10 @@ Review findings and sources in Streamlit
 ```
 
 The graph workflow is an additional opt-in API path:
-`POST /api/v1/investigate-agentic` → Supervisor → Retriever → Analyzer → RCA
-→ Validator → report finalization. It reuses the same RCA generation and
-validation components; see [Architecture Diagrams](docs/Architecture_Diagrams.md).
+`POST /api/v1/investigate-agentic` → Supervisor → Retriever → selected
+specialists → RCA → Validator → report finalization. It reuses the same RCA
+generation and validation components; see
+[Architecture Diagrams](docs/Architecture_Diagrams.md).
 
 ---
 
@@ -503,7 +769,7 @@ quality notes.
 | 5 | Investigation Page | [05-investigation-page.png](docs/screenshots/05-investigation-page.png) | Question and Standard/Agentic mode selector. |
 | 6 | Standard RCA | [06-standard-rca.png](docs/screenshots/06-standard-rca.png) | Assessment, findings, and cited DNS evidence. |
 | 7 | Agentic Investigation | [07-agentic-investigation.png](docs/screenshots/07-agentic-investigation.png) | Completed Agentic RCA with assessment and findings. |
-| 8 | Agent Trace | [08-agent-trace.png](docs/screenshots/08-agent-trace.png) | Supervisor, Retriever, Analyzer, RCA, and Validator steps. |
+| 8 | Agent Trace | [08-agent-trace.png](docs/screenshots/08-agent-trace.png) | Captured Supervisor, Retriever, RCA, and Validator steps; dynamic specialist entries appear when evidence matches. |
 | 9 | Investigation Details | [09-investigation-details.png](docs/screenshots/09-investigation-details.png) | Severity, validation, retrieved chunk count, patterns, and supported claims. |
 | 10 | RCA Report | [10-rca-report.png](docs/screenshots/10-rca-report.png) | Rendered view from persisted report v1 data: assessment, citations, and recommendations. |
 | 11 | Validation Audit | [11-validation-audit.png](docs/screenshots/11-validation-audit.png) | Visual summary from the persisted `validation_audit`; the UI exports audit details as JSON. |
@@ -547,7 +813,7 @@ Copy-Item .env.example .env
 
 Provision a PostgreSQL database and dedicated user using your preferred local tooling. Keep connection details in local-only configuration; do not put credentials or configuration assignments in this README.
 
-Apply migrations **001–006 in order**. With `psql` installed, the following commands prompt for the database password when needed:
+Apply migrations **001–008 in order**. With `psql` installed, the following commands prompt for the database password when needed:
 
 ```powershell
 Get-ChildItem database\postgres\migrations\*.sql |
@@ -614,6 +880,20 @@ The Streamlit UI must be configured to reach the local API endpoint. Never commi
 | Generate RCA | `POST /api/v1/incidents/{incident_id}/rca` |
 | Agentic investigation prototype | `POST /api/v1/investigate-agentic` |
 | Browse RCA history | `GET /api/v1/rca-reports` |
+| Evaluation dashboard metrics | `GET /api/v1/dashboard/evaluation` |
+| Review intelligence metrics | `GET /api/v1/review-rca/intelligence` |
+| Review feedback dataset | `GET /api/v1/review-rca/dataset` |
+| Evaluation dataset | `GET /api/v1/evaluation/dataset` |
+| Evaluation dataset statistics | `GET /api/v1/evaluation/stats` |
+| Ground truth evaluation metrics | `GET /api/v1/evaluation/metrics` |
+| Generated/reviewed RCA comparisons | `GET /api/v1/evaluation/comparison` |
+| Incident corpus browse/search | `GET /api/v1/corpus` |
+| Create/update corpus entry | `POST /api/v1/corpus`, `PUT /api/v1/corpus/{corpus_id}` |
+| Import corpus records | `POST /api/v1/corpus/import` |
+| Corpus accuracy and agreement metrics | `GET /api/v1/corpus/metrics` |
+| GitHub Actions webhook/import | `POST /api/v1/integrations/github/webhook`, `POST /api/v1/integrations/github/import` |
+| GitHub workflow runs/incidents | `GET /api/v1/integrations/github/runs`, `GET /api/v1/integrations/github/incidents` |
+| GitHub integration metrics | `GET /api/v1/integrations/github/metrics` |
 
 Incident creation follows the backend `IncidentCreateRequest` schema. The incident number must match `INC-` followed by uppercase letters or digits in hyphen-separated segments (for example, `INC-TEST-ET-123`) and be at most 50 characters. The title must be 1–300 characters; severity must be P1–P4; optional service and environment names are limited to 200 and 100 characters. If `detected_at` is supplied through the API, it must include a timezone. The Streamlit UI uppercases the incident number and validates the request locally, showing field-specific errors without sending invalid input to the API. The backend remains authoritative for API clients.
 
@@ -647,7 +927,13 @@ scenario-level evidence and pending evaluation work.
 | --- | --- |
 | **v1.1.0** | Benchmark expansion, a real-incident corpus, and accuracy metrics before stable release. |
 | **v1.2.0** | Implemented opt-in LangGraph investigation prototype; broader evaluation and reviewer experience remain future work. |
-| **v1.3.0** | Incident classification, severity prediction, and feedback loops. |
+| **v1.3.0** | Implemented human review actions, immutable modified snapshots, and review metrics. |
+| **v1.4.0** | Implemented Evaluation Dashboard and historical LangGraph trace metrics; benchmark run results remain pending. |
+| **v1.5.0** | Implemented review change analysis, reviewer correction metrics, trends, and paginated feedback dataset export. |
+| **v1.6.0** | Implemented evaluation dataset search, filters, sorting, pagination, aggregate statistics, and JSON/JSONL/CSV export. |
+| **v1.7.0** | Implemented reviewer-grounded RCA accuracy, comparison records, category scorecards, and weekly accuracy trends. |
+| **v1.8.0** | Implemented real incident corpus CRUD, JSON/JSONL/CSV import, report linkage, and ground-truth accuracy/agreement metrics. |
+| **v2.0.0** | Implemented GitHub Actions failure webhooks and manual import, incident/evidence creation, optional investigation, CI/CD routing, and integration evaluation metrics. |
 
 See the [detailed roadmap](docs/Roadmap.md). Implemented milestones are labeled;
 future entries describe intentions, not delivery commitments.

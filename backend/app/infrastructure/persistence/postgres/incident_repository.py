@@ -56,6 +56,12 @@ class PostgresIncidentRepository:
             row = await connection.fetchrow(query, incident_id)
         return self._to_incident(row) if row is not None else None
 
+    async def get_by_number(self, incident_number: str) -> Incident | None:
+        query = f"SELECT {_INCIDENT_COLUMNS} FROM incidents WHERE incident_number = $1"
+        async with self._pool.acquire() as connection:
+            row = await connection.fetchrow(query, incident_number)
+        return self._to_incident(row) if row is not None else None
+
     async def list_incidents(self, *, limit: int) -> Sequence[Incident]:
         if limit < 1:
             raise ValueError("limit must be positive")

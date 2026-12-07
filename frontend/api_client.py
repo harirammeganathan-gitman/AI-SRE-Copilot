@@ -52,6 +52,168 @@ class ApiClient:
     def dashboard_summary(self) -> dict[str, Any]:
         return self._request("GET", f"{self._api_prefix}/dashboard/summary")
 
+    def evaluation_dashboard(self) -> dict[str, Any]:
+        return self._request("GET", f"{self._api_prefix}/dashboard/evaluation")
+
+    def review_intelligence(self) -> dict[str, Any]:
+        return self._request("GET", f"{self._api_prefix}/review-rca/intelligence")
+
+    def review_feedback_dataset(
+        self,
+        *,
+        limit: int = 500,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, str | int] = {"limit": limit}
+        if cursor:
+            params["cursor"] = cursor
+        return self._request(
+            "GET",
+            f"{self._api_prefix}/review-rca/dataset",
+            params=params,
+        )
+
+    def evaluation_dataset_stats(self) -> dict[str, Any]:
+        return self._request("GET", f"{self._api_prefix}/evaluation/stats")
+
+    def evaluation_metrics(self) -> dict[str, Any]:
+        return self._request("GET", f"{self._api_prefix}/evaluation/metrics")
+
+    def evaluation_comparison(
+        self,
+        *,
+        limit: int = 100,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, str | int] = {"limit": limit}
+        if cursor:
+            params["cursor"] = cursor
+        return self._request(
+            "GET",
+            f"{self._api_prefix}/evaluation/comparison",
+            params=params,
+        )
+
+    def corpus_metrics(self) -> dict[str, Any]:
+        return self._request("GET", f"{self._api_prefix}/corpus/metrics")
+
+    def github_integration_metrics(self) -> dict[str, Any]:
+        return self._request("GET", f"{self._api_prefix}/integrations/github/metrics")
+
+    def github_workflow_runs(self, *, limit: int = 100) -> dict[str, Any]:
+        return self._request(
+            "GET",
+            f"{self._api_prefix}/integrations/github/runs",
+            params={"limit": limit},
+        )
+
+    def github_created_incidents(self, *, limit: int = 100) -> dict[str, Any]:
+        return self._request(
+            "GET",
+            f"{self._api_prefix}/integrations/github/incidents",
+            params={"limit": limit},
+        )
+
+    def import_github_workflow(self, item: dict[str, Any]) -> dict[str, Any]:
+        return self._request(
+            "POST",
+            f"{self._api_prefix}/integrations/github/import",
+            json=item,
+        )
+
+    def investigate_github_run(
+        self,
+        *,
+        repository: str,
+        run_id: int,
+    ) -> dict[str, Any]:
+        return self._request(
+            "POST",
+            f"{self._api_prefix}/integrations/github/runs/{run_id}/investigate",
+            params={"repository": repository},
+            timeout=httpx.Timeout(self._rca_request_timeout_seconds, connect=5),
+        )
+
+    def list_corpus(
+        self,
+        *,
+        search: str | None = None,
+        severity: str | None = None,
+        source_name: str | None = None,
+        linked: bool | None = None,
+        page: int = 1,
+        page_size: int = 25,
+    ) -> dict[str, Any]:
+        params: dict[str, str | int | bool] = {
+            "page": page,
+            "page_size": page_size,
+        }
+        for key, value in (
+            ("search", search),
+            ("severity", severity),
+            ("source_name", source_name),
+            ("linked", linked),
+        ):
+            if value is not None and value != "":
+                params[key] = value
+        return self._request("GET", f"{self._api_prefix}/corpus", params=params)
+
+    def get_corpus_entry(self, corpus_id: str) -> dict[str, Any]:
+        return self._request("GET", f"{self._api_prefix}/corpus/{corpus_id}")
+
+    def create_corpus_entry(self, item: dict[str, Any]) -> dict[str, Any]:
+        return self._request("POST", f"{self._api_prefix}/corpus", json=item)
+
+    def update_corpus_entry(
+        self,
+        corpus_id: str,
+        item: dict[str, Any],
+    ) -> dict[str, Any]:
+        return self._request(
+            "PUT",
+            f"{self._api_prefix}/corpus/{corpus_id}",
+            json=item,
+        )
+
+    def import_corpus(self, items: list[dict[str, Any]]) -> dict[str, Any]:
+        return self._request(
+            "POST",
+            f"{self._api_prefix}/corpus/import",
+            json={"items": items},
+        )
+
+    def evaluation_dataset(
+        self,
+        *,
+        search: str | None = None,
+        approval_status: str | None = None,
+        severity: str | None = None,
+        category: str | None = None,
+        sort_by: str = "reviewed_at",
+        sort_order: str = "desc",
+        page: int = 1,
+        page_size: int = 25,
+    ) -> dict[str, Any]:
+        params: dict[str, str | int] = {
+            "sort_by": sort_by,
+            "sort_order": sort_order,
+            "page": page,
+            "page_size": page_size,
+        }
+        for key, value in (
+            ("search", search),
+            ("approval_status", approval_status),
+            ("severity", severity),
+            ("category", category),
+        ):
+            if value:
+                params[key] = value
+        return self._request(
+            "GET",
+            f"{self._api_prefix}/evaluation/dataset",
+            params=params,
+        )
+
     def list_incidents(self, *, limit: int = 100) -> dict[str, Any]:
         return self._request(
             "GET",
@@ -157,6 +319,38 @@ class ApiClient:
 
     def get_rca_report(self, report_id: str) -> dict[str, Any]:
         return self._request("GET", f"{self._api_prefix}/rca-reports/{report_id}")
+
+    def review_rca(
+        self,
+        *,
+        report_id: str,
+        review_status: str,
+        review_notes: str = "",
+        optional_modified_rca: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "report_id": report_id,
+            "review_status": review_status,
+            "review_notes": review_notes,
+        }
+        if optional_modified_rca is not None:
+            body["optional_modified_rca"] = optional_modified_rca
+        return self._request("POST", f"{self._api_prefix}/review-rca", json=body)
+
+    def get_rca_review_metrics(self) -> dict[str, Any]:
+        return self._request("GET", f"{self._api_prefix}/review-rca/metrics")
+
+    def list_rca_review_history(
+        self,
+        report_id: str,
+        *,
+        limit: int = 20,
+    ) -> dict[str, Any]:
+        return self._request(
+            "GET",
+            f"{self._api_prefix}/review-rca/history/{report_id}",
+            params={"limit": limit},
+        )
 
     def _request(
         self,

@@ -59,6 +59,13 @@ the recommendations as suggestions, not executed remediation.
 The existing UI RCA report and the agentic API response both use the same RCA
 report shape. The agentic response nests it under `rca`.
 
+Open **RCA Reports**, select the report, and use **Reviewer Actions** to
+**Approve RCA**, **Reject RCA**, or **Modify RCA**. Add reviewer notes before
+submitting an action. For Modify, edit the RCA fields in **Modified RCA
+content** and submit the full amended snapshot. The generated report remains
+unchanged; the action, notes, and modification history are stored separately.
+The same page displays aggregate Approval, Rejection, and Modification Rates.
+
 ## Section 5 — View Audit Trail
 
 1. Open **RCA Reports** and select the report for the incident.
@@ -66,8 +73,10 @@ report shape. The agentic response nests it under `rca`.
 3. Inspect the `validation_audit` array in the downloaded report. Each attempt
    can include failed rules, rejection reasons, and support details.
 
-The report page currently exports the audit in JSON; it does not render a
-dedicated audit panel.
+The `validation_audit` remains the RCA engine's audit in the downloaded report.
+Human actions and notes appear in the report page's **Review History** and are
+available through `GET /api/v1/review-rca/history/{report_id}`. These are
+separate audit records.
 
 ## Section 6 — View Agent Trace
 
@@ -100,7 +109,8 @@ $agentic.rca | ConvertTo-Json -Depth 10
 
 Review the ordered trace and confirm the validation result before examining
 the RCA. The trace is per-response orchestration output; the validation audit
-is part of the persisted report.
+is part of the persisted report. Review actions use
+`POST /api/v1/review-rca`; rates come from `GET /api/v1/review-rca/metrics`.
 
 ## Section 7 — Review Benchmark Results
 

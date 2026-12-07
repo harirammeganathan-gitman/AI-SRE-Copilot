@@ -6,10 +6,16 @@ from backend.app.application.ports.services import (
     AgenticInvestigationRunner,
     DashboardService,
     DocumentIngestionService,
+    EvaluationService,
+    GitHubIntegrationService,
+    GroundTruthEvaluationService,
     IncidentService,
     RagService,
     RcaReportQueryService,
+    RcaReviewService,
     RcaService,
+    RealIncidentCorpusService,
+    ReviewIntelligenceService,
 )
 
 
@@ -64,8 +70,54 @@ def get_rca_report_query_service(request: Request) -> RcaReportQueryService:
     return container.rca_report_query
 
 
+def get_rca_review_service(request: Request) -> RcaReviewService:
+    container = get_container(request)
+    if container.rca_review is None:
+        raise ServiceUnavailableError("RCA review service is not configured")
+    return container.rca_review
+
+
 def get_dashboard_service(request: Request) -> DashboardService:
     container = get_container(request)
     if container.dashboard is None:
         raise ServiceUnavailableError("Dashboard service is not configured")
     return container.dashboard
+
+
+def get_evaluation_service(request: Request) -> EvaluationService:
+    container = get_container(request)
+    if container.evaluation is None:
+        raise ServiceUnavailableError("Evaluation service is not configured")
+    return container.evaluation
+
+
+def get_review_intelligence_service(request: Request) -> ReviewIntelligenceService:
+    container = get_container(request)
+    if container.review_intelligence is None:
+        raise ServiceUnavailableError("Review intelligence service is not configured")
+    return container.review_intelligence
+
+
+def get_ground_truth_evaluation_service(
+    request: Request,
+) -> GroundTruthEvaluationService:
+    container = get_container(request)
+    if container.ground_truth_evaluation is None:
+        raise ServiceUnavailableError("Ground-truth evaluation service is not configured")
+    return container.ground_truth_evaluation
+
+
+def get_real_incident_corpus_service(
+    request: Request,
+) -> RealIncidentCorpusService:
+    container = get_container(request)
+    if container.real_incident_corpus is None:
+        raise ServiceUnavailableError("Real incident corpus service is not configured")
+    return container.real_incident_corpus
+
+
+def get_github_integration_service(request: Request) -> GitHubIntegrationService:
+    container = get_container(request)
+    if container.github_integration is None:
+        raise ServiceUnavailableError("GitHub integration service is not configured")
+    return container.github_integration

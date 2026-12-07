@@ -25,7 +25,18 @@ class AgenticValidationResultResponse(ApiSchema):
     failed_rules: list[str]
 
 
+class AgentFindingResponse(ApiSchema):
+    agent: str
+    finding: str
+    source_id: str
+
+
 class AgenticInvestigationResponse(ApiSchema):
     rca: RcaReportResponse
     agent_trace: list[str]
     validation_result: AgenticValidationResultResponse
+    participating_agents: list[str]
+    agent_findings: list[AgentFindingResponse]
+    detected_patterns: list[str]
+    routing_decision: str
+    investigation_summary: str

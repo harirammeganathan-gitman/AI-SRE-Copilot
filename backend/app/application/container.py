@@ -6,11 +6,17 @@ from backend.app.application.ports.services import (
     DashboardService,
     DocumentIngestionService,
     DocumentRepositoryHealth,
+    EvaluationService,
+    GitHubIntegrationService,
+    GroundTruthEvaluationService,
     HealthCheck,
     IncidentService,
     RagService,
     RcaReportQueryService,
+    RcaReviewService,
     RcaService,
+    RealIncidentCorpusService,
+    ReviewIntelligenceService,
 )
 
 logger = logging.getLogger(__name__)
@@ -23,8 +29,14 @@ class ServiceContainer:
     rca: RcaService | None = None
     agentic_investigation: AgenticInvestigationRunner | None = None
     rca_report_query: RcaReportQueryService | None = None
+    rca_review: RcaReviewService | None = None
     dashboard: DashboardService | None = None
+    evaluation: EvaluationService | None = None
+    review_intelligence: ReviewIntelligenceService | None = None
+    ground_truth_evaluation: GroundTruthEvaluationService | None = None
     incidents: IncidentService | None = None
+    real_incident_corpus: RealIncidentCorpusService | None = None
+    github_integration: GitHubIntegrationService | None = None
     database_health: DocumentRepositoryHealth | None = None
     ollama_health: HealthCheck | None = None
     ollama_chat_health: HealthCheck | None = None

@@ -13,6 +13,7 @@ from backend.app.interfaces.api.dependencies import (
 )
 from backend.app.interfaces.api.v1.endpoints.rca import _to_response
 from backend.app.interfaces.api.v1.schemas.investigation import (
+    AgentFindingResponse,
     AgenticInvestigationRequest,
     AgenticInvestigationResponse,
     AgenticValidationResultResponse,
@@ -59,4 +60,16 @@ async def investigate_agentic(
             attempts=result.validation_result.attempts,
             failed_rules=list(result.validation_result.failed_rules),
         ),
+        participating_agents=list(result.participating_agents),
+        agent_findings=[
+            AgentFindingResponse(
+                agent=finding.agent,
+                finding=finding.finding,
+                source_id=finding.source_id,
+            )
+            for finding in result.agent_findings
+        ],
+        detected_patterns=list(result.detected_patterns),
+        routing_decision=result.routing_decision,
+        investigation_summary=result.investigation_summary,
     )

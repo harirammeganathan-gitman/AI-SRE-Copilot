@@ -25,9 +25,18 @@ retained for review.
 ## Why Use LangGraph?
 
 LangGraph makes agentic workflow stages and handoffs explicit: Supervisor,
-Retriever, Analyzer, RCA, and Validator. It supports a bounded retry/fallback
-cycle and returns a readable trace. The graph is an orchestration layer over
-the existing RCA engine, not a replacement for it.
+Retriever, dynamically selected DNS/Storage/Memory/Kubernetes/Security/Network
+specialists, RCA, and Validator. It supports bounded retries and fallback,
+returns a readable trace, and preserves the existing RCA engine.
+
+## How Does Human Review Work?
+
+Reviewers can approve, reject, or modify a persisted RCA and add notes from
+the RCA Reports page. Each decision is stored as an append-only record in
+`incident_review_feedback`. A modified report is preserved as a full snapshot
+linked to the original; it does not overwrite or re-enter RCA generation or
+validation. Approval, rejection, and modification rates summarize recorded
+review actions and are not model-accuracy scores.
 
 ## How Is Hallucination Reduced?
 
@@ -57,6 +66,8 @@ orchestration path. It does not claim measured real-world accuracy.
 - Fixture tests establish regression behavior, not real-incident accuracy.
 - Human review and explicit limitations are necessary for responsible SRE
   decision support.
+- Human-edited RCA snapshots are attributed to review actions, not represented
+  as validator-approved model output.
 
 ## Review Boundary
 

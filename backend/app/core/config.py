@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     api_base_url: str = "http://localhost:8000"
 
     database_url: SecretStr | None = None
+    github_webhook_secret: SecretStr | None = None
+    github_token: SecretStr | None = None
+    github_auto_investigate: bool = False
     chroma_url: AnyHttpUrl | None = None
     ollama_base_url: AnyHttpUrl | None = None
     ollama_chat_model: str = "llama3.1"
@@ -96,6 +99,13 @@ class Settings(BaseSettings):
                 raise ValueError("CORS origins must be explicit HTTP(S) origins")
             normalized.append(origin)
         return normalized
+
+    @field_validator("github_webhook_secret", "github_token")
+    @classmethod
+    def validate_github_secrets(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not value.get_secret_value().strip():
+            raise ValueError("GitHub secrets must not be blank")
+        return value
 
     @field_validator("api_base_url", "chroma_url", "ollama_base_url")
     @classmethod
